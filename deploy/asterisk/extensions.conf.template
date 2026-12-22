@@ -1,0 +1,46 @@
+; Ruteo del puente Anura ⇄ LiveKit. Plantilla: render.py reemplaza las variables entre llaves dobles.
+
+[globals]
+; Número con el que la llamada entra a LiveKit (tiene que ser un interno habilitado en pci).
+; Vacío: el que llegó de Anura.
+LIVEKIT_TARGET={{LIVEKIT_TARGET}}
+ANURA_REALM={{ANURA_DOMAIN}}
+
+; Anura → voicebot: toda llamada que Anura manda a la cuenta gateway.
+[from-anura]
+exten => _X.,1,Gosub(to-livekit,s,1(${EXTEN}))
+exten => _[a-zA-Z+*#].,1,Gosub(to-livekit,s,1(${EXTEN}))
+exten => s,1,Gosub(to-livekit,s,1())
+
+[to-livekit]
+exten => s,1,Set(TARGET=${IF($["${GLOBAL(LIVEKIT_TARGET)}" != ""]?${GLOBAL(LIVEKIT_TARGET)}:${ARG1})})
+ same => n,NoOp(Anura -> LiveKit: llegó '${ARG1}', de '${CALLERID(num)}', To ${PJSIP_HEADER(read,To)}, va a '${TARGET}')
+ same => n,Dial(PJSIP/${TARGET}@livekit,60)
+ same => n,Hangup()
+
+; voicebot → Anura: salientes del bot y transferencias (REFER de LiveKit).
+[from-livekit]
+exten => _[0-9+*#].,1,NoOp(LiveKit -> Anura: ${EXTEN})
+; El número va en el Request-URI (sip:<número>@<dominio>); el endpoint lo manda por el outbound proxy.
+ same => n,Dial(PJSIP/anura/sip:${EXTEN}@${GLOBAL(ANURA_REALM)},60,b(anura-headers^s^1))
+ same => n,Hangup()
+
+[anura-headers]
+exten => s,1,Set(PJSIP_HEADER(add,X-Anura-Realm)=${GLOBAL(ANURA_REALM)})
+ same => n,Return()
+
+; Llamadas de prueba (fase 4, D12): Asterisk llama al voicebot y hace de cliente con frases grabadas en
+; sounds/ (montado en /usr/share/asterisk/sounds/custom). Para N llamadas a la vez:
+;   asterisk -rx 'channel originate PJSIP/201@livekit extension s@prueba-carga'   (una por llamada)
+; Pausas pensadas para el flujo "Test" del ensayo: saludo, nombre, menú (tecla 2 = Consulta), consulta,
+; y espera la respuesta con la fuente antes de cortar.
+[prueba-carga]
+exten => s,1,NoOp(Prueba de carga: llamada ${UNIQUEID})
+ same => n,Wait(7)
+ same => n,Playback(custom/carga-nombre)
+ same => n,Wait(12)
+ same => n,SendDTMF(2)
+ same => n,Wait(9)
+ same => n,Playback(custom/carga-consulta)
+ same => n,Wait(45)
+ same => n,Hangup()

@@ -1,0 +1,12 @@
+{
+  "name": "globalvoice",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w apps/api",
+    "build": "npm run build -w apps/api",
+    "test": "npm test -w apps/api"
+  }
+}

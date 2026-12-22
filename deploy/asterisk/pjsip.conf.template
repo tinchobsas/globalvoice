@@ -1,0 +1,87 @@
+; Asterisk como puente entre Anura (cuenta gateway) y LiveKit SIP.
+; Plantilla: render.py reemplaza las variables entre llaves dobles y escribe /etc/asterisk/pjsip.conf (solo root y asterisk).
+; Nunca commitear el archivo generado: lleva la clave de Anura.
+
+[global]
+type=global
+user_agent=voicebot-gateway
+
+[transport-udp]
+type=transport
+protocol=udp
+bind=0.0.0.0:{{ASTERISK_SIP_PORT}}
+
+[transport-tcp]
+type=transport
+protocol=tcp
+bind=0.0.0.0:{{ASTERISK_SIP_PORT}}
+
+; ---------------------------------------------------------------- Anura
+; Ojo: en la config de Asterisk `;` empieza un comentario; los parámetros de URI van con `\;`.
+; Asterisk se registra con la cuenta gateway, como un teléfono más. `line=yes` hace que las
+; llamadas que Anura manda a ese registro entren por el endpoint anura, sin identificar por IP.
+[anura]
+type=registration
+transport=transport-tcp
+outbound_auth=anura-auth
+server_uri=sip:{{ANURA_DOMAIN}}
+client_uri=sip:{{ANURA_USERNAME}}@{{ANURA_DOMAIN}}
+contact_user={{ANURA_USERNAME}}
+outbound_proxy=sip:{{ANURA_PROXY}}\;transport=tcp\;lr
+expiration=300
+retry_interval=30
+forbidden_retry_interval=300
+max_retries=10000
+line=yes
+endpoint=anura
+
+[anura-auth]
+type=auth
+auth_type=userpass
+username={{ANURA_USERNAME}}
+password={{ANURA_PASSWORD}}
+
+[anura]
+type=aor
+contact=sip:{{ANURA_DOMAIN}}
+
+[anura]
+type=endpoint
+transport=transport-tcp
+context=from-anura
+disallow=all
+allow=alaw,ulaw
+aors=anura
+outbound_auth=anura-auth
+outbound_proxy=sip:{{ANURA_PROXY}}\;transport=tcp\;lr
+from_user={{ANURA_USERNAME}}
+from_domain={{ANURA_DOMAIN}}
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+dtmf_mode=rfc4733
+
+; ---------------------------------------------------------------- LiveKit SIP
+[livekit]
+type=aor
+contact=sip:{{LIVEKIT_SIP_HOST}}
+qualify_frequency=60
+
+[livekit]
+type=endpoint
+transport=transport-udp
+context=from-livekit
+disallow=all
+allow=alaw,ulaw
+aors=livekit
+direct_media=no
+; livekit/sip anuncia su IP pública (use_external_ip): el audio va a donde llega de verdad.
+rtp_symmetric=yes
+dtmf_mode=rfc4733
+allow_transfer=yes
+
+[livekit]
+type=identify
+endpoint=livekit
+match={{LIVEKIT_SIP_IP}}

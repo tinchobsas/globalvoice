@@ -1,0 +1,5 @@
+[general]
+; Rango de audio del puente. En el host de LiveKit no puede pisar el de livekit/sip (10000–20000).
+; Si cambia, abrirlo también en el firewall.
+rtpstart={{ASTERISK_RTP_START}}
+rtpend={{ASTERISK_RTP_END}}

@@ -1,0 +1,22 @@
+# Imagen base del voicebot para el VPS (docs/infra/plan-stack-nuevo.md, D10 y D15).
+#
+# Solo trae lo del sistema: Node 24, ffmpeg (audio de /calls y saludos) y Python con venv
+# (PiperSupervisor arma PIPER_HOME/venv con piper-tts y lo levanta en 127.0.0.1:5000).
+# El código NO va en la imagen: se monta desde /opt/v2/voicebot/api y se instala/compila al arrancar.
+#
+#   docker build -f Dockerfile.base -t voicebot-base:node24-py3 .
+FROM node:24-bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        ffmpeg \
+        python3 \
+        python3-venv \
+        python3-pip \
+        tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && ffmpeg -version | head -1 && python3 --version && node --version
+
+WORKDIR /home/node/app
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["sh", "-c", "npm ci && npm run build -w apps/api && node apps/api/dist/main.js"]

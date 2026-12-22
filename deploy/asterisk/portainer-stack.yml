@@ -1,0 +1,21 @@
+# Puente Anura <-> LiveKit SIP del voicebot2 (deploy/asterisk del voicebot). Imagen construida en el VPS
+# desde /opt/v2/voicebot/asterisk; las credenciales de Anura son variables de este stack en Portainer.
+services:
+  asterisk:
+    image: voicebot-asterisk:prod
+    container_name: voicebot2-asterisk
+    network_mode: host
+    environment:
+      ANURA_USERNAME: ${ANURA_USERNAME}
+      ANURA_PASSWORD: ${ANURA_PASSWORD}
+      ANURA_DOMAIN: ${ANURA_DOMAIN}
+      ANURA_PROXY: ${ANURA_PROXY}
+      ANURA_REGISTER: ${ANURA_REGISTER}
+      LIVEKIT_SIP_HOST: ${LIVEKIT_SIP_HOST}
+      LIVEKIT_TARGET: ${LIVEKIT_TARGET}
+      ASTERISK_SIP_PORT: ${ASTERISK_SIP_PORT}
+      ASTERISK_RTP_START: ${ASTERISK_RTP_START}
+      ASTERISK_RTP_END: ${ASTERISK_RTP_END}
+    volumes:
+      - /opt/v2/voicebot/asterisk/sounds:/usr/share/asterisk/sounds/custom:ro
+    restart: unless-stopped

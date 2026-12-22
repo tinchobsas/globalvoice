@@ -1,0 +1,13 @@
+# En el host de LiveKit SIP (192.168.1.123 en desarrollo, el VPS en producción).
+#   cp .env.example .env   # y completar: nunca se commitea
+#   docker compose up -d --build
+#   docker compose exec asterisk asterisk -rx 'pjsip show registrations'
+services:
+  asterisk:
+    build: .
+    container_name: voicebot-asterisk
+    network_mode: host        # SIP y RTP sin NAT de Docker, como livekit/sip
+    env_file: .env
+    volumes:
+      - ./sounds:/usr/share/asterisk/sounds/custom:ro   # frases de las llamadas de prueba
+    restart: unless-stopped
