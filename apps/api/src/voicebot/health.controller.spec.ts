@@ -49,32 +49,32 @@ describe('GET /health', () => {
   });
 
   it('pide el token del voicebot: sin token o con otro → 401', async () => {
-    await start({ VOICEBOT_API_TOKEN: 'secreto', MINIMAX_API_KEY: 'm' });
+    await start({ GLOBALVOICE_API_TOKEN: 'secreto', MINIMAX_API_KEY: 'm' });
     expect((await get()).status).toBe(401);
     expect((await get('otro')).status).toBe(401);
     expect((await get('secreto')).status).toBe(200);
   });
 
-  it('con pci y sin VOICEBOT_API_TOKEN no contesta a nadie (falla cerrado)', async () => {
-    await start({ PCI_URL: 'http://pci' });
+  it('con pci y sin GLOBALVOICE_API_TOKEN no contesta a nadie (falla cerrado)', async () => {
+    await start({ GLOBALBOT_URL: 'http://pci' });
     expect((await get()).status).toBe(401);
     expect((await get('cualquiera')).status).toBe(401);
   });
 
   it('devuelve los campos de health.check (§6)', async () => {
-    await start({ VOICEBOT_API_TOKEN: 'secreto', MINIMAX_API_KEY: 'm' });
+    await start({ GLOBALVOICE_API_TOKEN: 'secreto', MINIMAX_API_KEY: 'm' });
     expect((await get('secreto')).body).toEqual({ ok: true, livekit: true, rabbitmq: true, minimax: true, piper: null, configVersion: null, activeCalls: 1 });
   });
 
   it('LiveKit caído, sin consumir o sin key de MiniMax → ok: false; rabbitmq null si no se usa', async () => {
-    await start({ VOICEBOT_API_TOKEN: 'secreto' });
+    await start({ GLOBALVOICE_API_TOKEN: 'secreto' });
     listRooms.mockRejectedValue(new Error('caído'));
     consumer.connected = null;
     expect((await get('secreto')).body).toMatchObject({ ok: false, livekit: false, rabbitmq: null, minimax: false });
   });
 
   it('con Piper como TTS informa si contesta, y caído da ok: false (C66)', async () => {
-    await start({ VOICEBOT_API_TOKEN: 'secreto', MINIMAX_API_KEY: 'm' });
+    await start({ GLOBALVOICE_API_TOKEN: 'secreto', MINIMAX_API_KEY: 'm' });
     tts.piperUp.mockResolvedValue(true);
     expect((await get('secreto')).body).toMatchObject({ ok: true, piper: true });
     tts.piperUp.mockResolvedValue(false);

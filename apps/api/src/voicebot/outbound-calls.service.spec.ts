@@ -3,10 +3,10 @@ import { PhoneRotationService } from '../calls/phone-rotation.service';
 import { fakeConfig } from '../config/testing';
 import { SipService } from '../sip/sip.service';
 import { IncomingCallsService } from './incoming-calls.service';
-import { BrokerMessage, PciBrokerService } from './pci/pci-broker.service';
+import { BrokerMessage, GlobalbotBrokerService } from './globalbot/globalbot-broker.service';
 import { OutboundCallsService } from './outbound-calls.service';
 
-/** Salientes de pci (contrato §6, C63), sin flujo: CallSessionService tal cual, resultado a voice.events. */
+/** Salientes de pci (contrato §6, C63), sin flujo: CallSessionService tal cual, resultado a globalvoice.events. */
 
 const sessionResult = (overrides: Partial<CallSessionResult> = {}): CallSessionResult => ({
   outcome: 'digit',
@@ -54,7 +54,7 @@ function build(env: Record<string, string> = {}) {
   const service = new OutboundCallsService(
     sessions as unknown as CallSessionService,
     new PhoneRotationService(),
-    broker as unknown as PciBrokerService,
+    broker as unknown as GlobalbotBrokerService,
     sip as unknown as SipService,
     calls as unknown as IncomingCallsService,
     fakeConfig(env),
@@ -93,17 +93,17 @@ describe('OutboundCallsService: call.outbound sin flujo (§6)', () => {
     expect(t.published).toHaveLength(0); // todavía no terminó
   });
 
-  it('al terminar publica call.outbound.result en voice.events con lo de CallSessionService', async () => {
+  it('al terminar publica call.outbound.result en globalvoice.events con lo de CallSessionService', async () => {
     const t = build();
     t.service.start({ callId: 'out-a', to: ['1155550000'] });
     t.finish(sessionResult());
     await flush();
 
     expect(t.published).toHaveLength(1);
-    expect(t.published[0].queue).toBe('voice.events');
+    expect(t.published[0].queue).toBe('globalvoice.events');
     expect(t.published[0].message).toMatchObject({
       pattern: 'call.outbound.result',
-      data: { v: 1, callId: 'out-a', outcome: 'digit', answered: true, digit: '1', to: '1155550000', round: 1, maxRounds: 3, lastAttempt: true },
+      data: { v: 2, callId: 'out-a', outcome: 'digit', answered: true, digit: '1', to: '1155550000', round: 1, maxRounds: 3, lastAttempt: true },
     });
   });
 

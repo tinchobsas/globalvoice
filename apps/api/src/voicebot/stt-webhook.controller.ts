@@ -7,7 +7,7 @@ import { ActiveCallsService } from './active-calls.service';
 
 /**
  * Recibe el sink HTTP del stt-service (../stt/docs/HTTP_SINK.md): un TranscriptEvent por
- * POST, firmado con JWT HS256. Solo con VOICEBOT_SOURCE=http; el default es RabbitMQ
+ * POST, firmado con JWT HS256. Solo con GLOBALVOICE_SOURCE=http; el default es RabbitMQ
  * (VoicebotQueueConsumer).
  *
  * El evento no dice de qué llamada viene: va en la URL de cada job del STT como
@@ -30,10 +30,10 @@ export class SttWebhookController {
   @HttpCode(204)
   @UseGuards(SttJwtGuard)
   receive(@Body() body: unknown, @Query('room') room?: string): void {
-    if (!this.enabled) throw new NotFoundException('VOICEBOT_ENABLED=false: el voicebot está apagado');
+    if (!this.enabled) throw new NotFoundException('GLOBALVOICE_ENABLED=false: el voicebot está apagado');
     // Una sola entrada: si el voicebot lee de RabbitMQ, un POST acá duplicaría cada turno.
     if (this.source !== 'http') {
-      throw new NotFoundException('VOICEBOT_SOURCE=amqp: el voicebot lee de RabbitMQ, sacá "http" de STT_SINK');
+      throw new NotFoundException('GLOBALVOICE_SOURCE=amqp: el voicebot lee de RabbitMQ, sacá "http" de STT_SINK');
     }
     if (!isSpeechSignalEvent(body) && !isTranscriptEvent(body)) {
       throw new BadRequestException(
@@ -50,11 +50,11 @@ export class SttWebhookController {
   }
 
   private get enabled(): boolean {
-    const value = this.config.get<string>('VOICEBOT_ENABLED', 'false').trim().toLowerCase();
+    const value = this.config.get<string>('GLOBALVOICE_ENABLED', 'false').trim().toLowerCase();
     return ['true', '1', 'yes', 'on'].includes(value);
   }
 
   private get source(): string {
-    return this.config.get<string>('VOICEBOT_SOURCE', 'amqp').trim().toLowerCase();
+    return this.config.get<string>('GLOBALVOICE_SOURCE', 'amqp').trim().toLowerCase();
   }
 }

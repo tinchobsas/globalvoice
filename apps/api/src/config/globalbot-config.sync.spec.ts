@@ -5,7 +5,7 @@ import * as amqp from 'amqplib';
 import { ConversationService } from '../voicebot/conversation.service';
 import { ActiveCallsService } from '../voicebot/active-calls.service';
 import { VoicebotQueueConsumer } from '../voicebot/voicebot-queue.consumer';
-import { configQueueName, parseConfig, PciConfigSync } from './pci-config.sync';
+import { configQueueName, parseConfig, GlobalbotConfigSync } from './globalbot-config.sync';
 import { fakeConfig } from './testing';
 
 jest.mock('amqplib', () => ({ connect: jest.fn() }));
@@ -22,7 +22,7 @@ const until = async (check: () => boolean, ms = 3000) => {
 };
 
 /**
- * pci falso: sirve GET /integrations/voicebot/config con la versión y settings que diga el
+ * pci falso: sirve GET /integrations/globalvoice/config con la versión y settings que diga el
  * test, exige el token y puede estar "caído" (503).
  */
 class FakePci {
@@ -35,11 +35,14 @@ class FakePci {
   async start(): Promise<string> {
     this.server = createServer((req, res) => {
       this.requests.push(req);
-      if (req.url !== '/integrations/voicebot/config') return void res.writeHead(404).end();
+      const [path, query] = (req.url ?? '').split('?');
+      if (path !== '/integrations/globalvoice/config') return void res.writeHead(404).end();
+      // Una instancia de globalvoice es de una empresa: el tenantId es obligatorio (contrato v2 §2.2).
+      if (new URLSearchParams(query).get('tenantId') !== 'tenant-1') return void res.writeHead(400).end();
       if (req.headers.authorization !== 'Bearer token-de-servicio') return void res.writeHead(401).end();
       if (this.down) return void res.writeHead(503).end(`detalle con ${SECRET_VALUE}`);
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ v: 1, version: this.version, updatedAt: new Date().toISOString(), settings: this.settings, extensions: [] }));
+      res.end(JSON.stringify({ v: 2, version: this.version, updatedAt: new Date().toISOString(), settings: this.settings, extensions: [] }));
     });
     await new Promise<void>((resolve) => this.server!.listen(0, '127.0.0.1', resolve));
     return `http://127.0.0.1:${(this.server!.address() as AddressInfo).port}`;
@@ -120,9 +123,9 @@ describe('parseConfig', () => {
   });
 
   it('rechaza un v mayor, settings que no son string y respuestas sin version', () => {
-    expect(() => parseConfig({ v: 2, version: 1, settings: {} })).toThrow('v=2');
-    expect(() => parseConfig({ v: 1, version: 1, settings: { A: 1 } })).toThrow('settings.A');
-    expect(() => parseConfig({ v: 1, settings: {} })).toThrow('version');
+    expect(() => parseConfig({ v: 3, version: 1, settings: {} })).toThrow('v=3');
+    expect(() => parseConfig({ v: 2, version: 1, settings: { A: 1 } })).toThrow('settings.A');
+    expect(() => parseConfig({ v: 2, settings: {} })).toThrow('version');
   });
 
   it('los errores nombran claves, nunca valores', () => {
@@ -130,12 +133,12 @@ describe('parseConfig', () => {
   });
 });
 
-describe('PciConfigSync contra un pci falso', () => {
+describe('GlobalbotConfigSync contra un pci falso', () => {
   const pci = new FakePci();
   const broker = fakeBroker();
   let url: string;
   let logged: string[];
-  const syncs: PciConfigSync[] = [];
+  const syncs: GlobalbotConfigSync[] = [];
   const consumers: VoicebotQueueConsumer[] = [];
 
   const base = {
@@ -157,7 +160,7 @@ describe('PciConfigSync contra un pci falso', () => {
     pci.version = 1;
     pci.down = false;
     pci.requests = [];
-    pci.settings = { ...base, VOICEBOT_ENABLED: 'true', RABBITMQ_URL: 'amqp://stt-broker-1' };
+    pci.settings = { ...base, GLOBALVOICE_ENABLED: 'true', RABBITMQ_URL: 'amqp://stt-broker-1' };
     logged = [];
     for (const level of ['log', 'warn', 'error'] as const) {
       jest.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
@@ -174,8 +177,8 @@ describe('PciConfigSync contra un pci falso', () => {
 
   /** Voicebot armado con la config de pci y el consumer de transcripciones (una clave `reconecta`). */
   function voicebot(env: Record<string, string> = {}) {
-    const config = fakeConfig({ PCI_URL: url, PCI_SERVICE_TOKEN: 'token-de-servicio', PCI_RABBITMQ_URL: 'amqp://pci-broker', ...env });
-    const sync = new PciConfigSync(config);
+    const config = fakeConfig({ GLOBALBOT_URL: url, GLOBALBOT_TENANT_ID: 'tenant-1', GLOBALBOT_SERVICE_TOKEN: 'token-de-servicio', GLOBALBOT_RABBITMQ_URL: 'amqp://pci-broker', ...env });
+    const sync = new GlobalbotConfigSync(config);
     const consumer = new VoicebotQueueConsumer(
       config,
       { enqueue: jest.fn(), speechSignal: jest.fn() } as unknown as ConversationService,
@@ -190,15 +193,24 @@ describe('PciConfigSync contra un pci falso', () => {
 
   const sttConnections = () => broker.connections.filter((c) => c.url.startsWith('amqp://stt-broker'));
 
-  it('arranque: pide la config con el token, la aplica y recién ahí consume', async () => {
+  it('arranque: pide la config con el token y el tenantId, la aplica y recién ahí consume', async () => {
     const { config } = voicebot();
     expect(sttConnections()).toHaveLength(0); // antes de la config, nada
 
     await until(() => config.ready);
     expect(pci.requests[0].headers.authorization).toBe('Bearer token-de-servicio');
+    expect(pci.requests[0].url).toContain('tenantId=tenant-1');
     expect(config.version).toBe(1);
     await until(() => sttConnections().length === 1);
     expect(sttConnections()[0].url).toBe('amqp://stt-broker-1');
+  });
+
+  it('sin GLOBALBOT_TENANT_ID no pide nada: una instancia es de una empresa', async () => {
+    const { config, sync } = voicebot({ GLOBALBOT_TENANT_ID: '' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(pci.requests).toHaveLength(0);
+    expect(config.ready).toBe(false);
+    expect(logged.some((line) => line.includes('GLOBALBOT_TENANT_ID'))).toBe(true);
   });
 
   it('pci caído al arrancar: no atiende y reintenta hasta que vuelve', async () => {
@@ -206,7 +218,7 @@ describe('PciConfigSync contra un pci falso', () => {
     const { config } = voicebot();
     await until(() => pci.requests.length >= 2);
     expect(config.ready).toBe(false);
-    expect(config.get('VOICEBOT_ENABLED')).toBe('false');
+    expect(config.get('GLOBALVOICE_ENABLED')).toBe('false');
     expect(sttConnections()).toHaveLength(0);
 
     pci.down = false;
@@ -264,10 +276,10 @@ describe('PciConfigSync contra un pci falso', () => {
     await until(() => sttConnections().length === 1);
 
     pci.version = 2;
-    pci.settings = { ...pci.settings, VOICEBOT_ENABLED: 'false' };
+    pci.settings = { ...pci.settings, GLOBALVOICE_ENABLED: 'false' };
     await sync.pull();
     await until(() => sttConnections()[0].closed);
-    expect(config.get('VOICEBOT_ENABLED')).toBe('false');
+    expect(config.get('GLOBALVOICE_ENABLED')).toBe('false');
     expect(broker.connections.find((c) => c.url === 'amqp://pci-broker')?.closed).toBe(false);
   });
 
@@ -279,13 +291,13 @@ describe('PciConfigSync contra un pci falso', () => {
 
     const old = broker.configChanged({ v: 1, version: 1 });
     expect(old.channel.ack).toHaveBeenCalledWith(old.msg);
-    const future = broker.configChanged({ v: 2, version: 9 });
+    const future = broker.configChanged({ v: 3, version: 9 });
     expect(future.channel.nack).toHaveBeenCalledWith(future.msg, false, false);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(pci.requests.length).toBe(before);
   });
 
-  it('al reconectar a PCI_RABBITMQ_URL vuelve a pedir la config (pudo perderse un aviso)', async () => {
+  it('al reconectar a GLOBALBOT_RABBITMQ_URL vuelve a pedir la config (pudo perderse un aviso)', async () => {
     const { config } = voicebot();
     await until(() => config.ready);
     await until(() => broker.connections.some((c) => c.url === 'amqp://pci-broker'));
@@ -320,18 +332,18 @@ describe('PciConfigSync contra un pci falso', () => {
     }
   });
 
-  it('sin PCI_RABBITMQ_URL funciona igual, solo con el pull periódico', async () => {
-    const config = fakeConfig({ PCI_URL: url, PCI_SERVICE_TOKEN: 'token-de-servicio' });
-    const sync = new PciConfigSync(config);
+  it('sin GLOBALBOT_RABBITMQ_URL funciona igual, solo con el pull periódico', async () => {
+    const config = fakeConfig({ GLOBALBOT_URL: url, GLOBALBOT_TENANT_ID: 'tenant-1', GLOBALBOT_SERVICE_TOKEN: 'token-de-servicio' });
+    const sync = new GlobalbotConfigSync(config);
     syncs.push(sync);
     sync.onModuleInit();
     await until(() => config.ready);
     expect(broker.connections).toHaveLength(0);
   });
 
-  it('sin PCI_URL no pide nada (modo local)', async () => {
-    const config = fakeConfig({ VOICEBOT_ENABLED: 'false' });
-    const sync = new PciConfigSync(config);
+  it('sin GLOBALBOT_URL no pide nada (modo local)', async () => {
+    const config = fakeConfig({ GLOBALVOICE_ENABLED: 'false' });
+    const sync = new GlobalbotConfigSync(config);
     syncs.push(sync);
     sync.onModuleInit();
     await new Promise((resolve) => setTimeout(resolve, 30));

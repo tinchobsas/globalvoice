@@ -7,7 +7,7 @@ import { VoicebotConfig } from '../config/voicebot-config';
 import { ttsProvider } from './tts.service';
 
 /** Si cambia alguna, se revisa si el servidor de Piper tiene que estar arriba, dónde y con qué voz. */
-const KEYS = ['VOICEBOT_TTS_PROVIDER', 'PIPER_URL', 'PIPER_VOICE'];
+const KEYS = ['GLOBALVOICE_TTS_PROVIDER', 'PIPER_URL', 'PIPER_VOICE'];
 const DEFAULT_VOICE = 'es_AR-daniela-high';
 /** Cada cuánto se mira si sigue vivo (GET /info, local: no cuesta nada). */
 const CHECK_EVERY_MS = 5000;
@@ -27,7 +27,7 @@ interface PidFile {
 }
 
 /**
- * C68: el voicebot levanta y baja el servidor de Piper según VOICEBOT_TTS_PROVIDER (caliente).
+ * C68: el voicebot levanta y baja el servidor de Piper según GLOBALVOICE_TTS_PROVIDER (caliente).
  * - Con `piper`, lo levanta en el host y puerto de PIPER_URL (tiene que ser este host) y lo vuelve
  *   a levantar si se cae (1 → 30 s). Mientras tanto, cada oración en vivo sale por MiniMax (C66).
  * - Con `minimax`, lo baja, solo si lo levantó él: el pid queda en `PIPER_HOME/server.pid`, así

@@ -6,11 +6,11 @@ import { VoicebotConfig } from '../config/voicebot-config';
  */
 export const WAIT_REASONS = ['source', 'ticket', 'identify', 'webhook', 'delay'] as const;
 
-const GENERIC_KEY = 'VOICEBOT_WAIT_TEXTS';
+const GENERIC_KEY = 'GLOBALVOICE_WAIT_TEXTS';
 const reasonKey = (reason: string) => `${GENERIC_KEY}_${reason.toUpperCase()}`;
 
 /** Las listas de avisos: si cambia alguna, se vuelven a pregrabar. */
-export const WAIT_TEXT_KEYS = [GENERIC_KEY, ...WAIT_REASONS.map(reasonKey), 'VOICEBOT_FILLER_TEXT'];
+export const WAIT_TEXT_KEYS = [GENERIC_KEY, ...WAIT_REASONS.map(reasonKey), 'GLOBALVOICE_FILLER_TEXT'];
 
 const LABEL = '{label}';
 
@@ -25,7 +25,7 @@ export function lines(value: string | undefined): string[] {
 /**
  * Los textos posibles para un aviso. Con `reason`, los de su lista; en la de `source`, `{label}`
  * se reemplaza por el nombre para voz de la fuente, y sin nombre quedan solo los que no lo usan.
- * Si no queda ninguno (o no hay motivo), los genéricos; sin genéricos, VOICEBOT_FILLER_TEXT.
+ * Si no queda ninguno (o no hay motivo), los genéricos; sin genéricos, GLOBALVOICE_FILLER_TEXT.
  */
 export function waitTexts(config: VoicebotConfig, reason?: string, label?: string): string[] {
   if (reason && (WAIT_REASONS as readonly string[]).includes(reason)) {
@@ -39,7 +39,7 @@ export function waitTexts(config: VoicebotConfig, reason?: string, label?: strin
 function genericWaitTexts(config: VoicebotConfig): string[] {
   const generic = lines(config.get<string>(GENERIC_KEY, '')).filter((text) => !text.includes(LABEL));
   if (generic.length > 0) return generic;
-  const filler = config.get<string>('VOICEBOT_FILLER_TEXT', '').trim();
+  const filler = config.get<string>('GLOBALVOICE_FILLER_TEXT', '').trim();
   return filler ? [filler] : [];
 }
 

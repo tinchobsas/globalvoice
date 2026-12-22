@@ -1,10 +1,10 @@
 import { hostname } from 'node:os';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import * as amqp from 'amqplib';
-import { Extension, PciConfig, VoicebotConfig } from './voicebot-config';
+import { Extension, GlobalbotConfig, VoicebotConfig } from './voicebot-config';
 
-/** Mayor del contrato que entiende este voicebot (contrato §7). */
-export const CONTRACT_VERSION = 1;
+/** Mayor del contrato que entiende este globalvoice (contrato v2 de GlobalBot). */
+export const CONTRACT_VERSION = 2;
 /** Red de seguridad por si se perdió un config.changed (contrato §3.1). */
 const POLL_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
@@ -15,21 +15,23 @@ const EVENTS_EXCHANGE = 'voicebot.events';
 const CONFIG_CHANGED = 'config.changed';
 
 /**
- * Trae la config de pci y la mantiene al día (contrato §3.1 y §3.3):
+ * Trae la config de GlobalBot y la mantiene al día (contrato v2, §2.2 y §2.4):
  *
- * - `GET {PCI_URL}/integrations/voicebot/config` con `Authorization: Bearer PCI_SERVICE_TOKEN`
- *   al arrancar (reintenta con backoff hasta tenerla), al (re)conectar a PCI_RABBITMQ_URL,
- *   al recibir `config.changed` con una versión nueva, y cada 5 minutos.
- * - `config.changed` llega por el exchange `voicebot.events` a una cola propia de este
- *   proceso, no durable y auto_delete: dos procesos nunca comparten cola, y un evento perdido
- *   con el voicebot caído no importa porque al arrancar relee todo.
+ * - `GET {GLOBALBOT_URL}/integrations/globalvoice/config?tenantId={GLOBALBOT_TENANT_ID}` con
+ *   `Authorization: Bearer GLOBALBOT_SERVICE_TOKEN` al arrancar (reintenta con backoff hasta
+ *   tenerla), al (re)conectar a GLOBALBOT_RABBITMQ_URL, al recibir `config.changed` con una
+ *   versión nueva, y cada 5 minutos. **Una instancia = una empresa**: el `tenantId` es obligatorio.
+ * - `config.changed` llega por el exchange `voicebot.events` (nombre que se mantiene porque también
+ *   lo escucha el stt) a una cola propia de este proceso, no durable y auto_delete: dos procesos
+ *   nunca comparten cola, y un evento perdido con globalvoice caído no importa porque al arrancar
+ *   relee todo.
  *
- * Nunca loguea el cuerpo de la respuesta ni valores: trae secrets en claro (DA2).
- * Sin PCI_URL no hace nada: el voicebot corre con su `.env` (modo local).
+ * Nunca loguea el cuerpo de la respuesta ni valores: trae secrets en claro.
+ * Sin GLOBALBOT_URL no hace nada: globalvoice corre con su `.env` (modo local).
  */
 @Injectable()
-export class PciConfigSync implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(PciConfigSync.name);
+export class GlobalbotConfigSync implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(GlobalbotConfigSync.name);
   private stopping = false;
   private pollTimer?: NodeJS.Timeout;
   private connection?: amqp.ChannelModel;
@@ -40,13 +42,13 @@ export class PciConfigSync implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly config: VoicebotConfig) {}
 
   onModuleInit(): void {
-    if (!this.config.pciMode) {
-      this.logger.log('Sin PCI_URL: la configuración sale del .env (modo local)');
+    if (!this.config.globalbotMode) {
+      this.logger.log('Sin GLOBALBOT_URL: la configuración sale del .env (modo local)');
       return;
     }
     void this.firstPull();
-    if (this.config.localValue('PCI_RABBITMQ_URL')) void this.listenLoop();
-    else this.logger.warn('Sin PCI_RABBITMQ_URL: no llegan los avisos de cambio, la config se relee cada 5 minutos');
+    if (this.config.localValue('GLOBALBOT_RABBITMQ_URL')) void this.listenLoop();
+    else this.logger.warn('Sin GLOBALBOT_RABBITMQ_URL: no llegan los avisos de cambio, la config se relee cada 5 minutos');
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -88,11 +90,17 @@ export class PciConfigSync implements OnModuleInit, OnModuleDestroy {
   }
 
   private async pullOnce(): Promise<boolean> {
-    const url = `${this.config.localValue('PCI_URL')!.replace(/\/+$/, '')}/integrations/voicebot/config`;
+    const tenantId = this.config.localValue('GLOBALBOT_TENANT_ID')?.trim();
+    if (!tenantId) {
+      // Una instancia de globalvoice es de UNA empresa (G17): sin empresa no hay config que pedir.
+      this.logger.error('Falta GLOBALBOT_TENANT_ID: no sé de qué empresa pedir la config');
+      return false;
+    }
+    const url = `${this.config.localValue('GLOBALBOT_URL')!.replace(/\/+$/, '')}/integrations/globalvoice/config?tenantId=${encodeURIComponent(tenantId)}`;
     let response: Response;
     try {
       response = await fetch(url, {
-        headers: { authorization: `Bearer ${this.config.localValue('PCI_SERVICE_TOKEN') ?? ''}`, accept: 'application/json' },
+        headers: { authorization: `Bearer ${this.config.localValue('GLOBALBOT_SERVICE_TOKEN') ?? ''}`, accept: 'application/json' },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
     } catch (error) {
@@ -106,7 +114,7 @@ export class PciConfigSync implements OnModuleInit, OnModuleDestroy {
       return false;
     }
 
-    let config: PciConfig;
+    let config: GlobalbotConfig;
     try {
       config = parseConfig(await response.json());
     } catch (error) {
@@ -123,19 +131,19 @@ export class PciConfigSync implements OnModuleInit, OnModuleDestroy {
         await this.listen();
         return;
       } catch (error) {
-        this.logger.warn(`No se pudo escuchar ${CONFIG_CHANGED} en PCI_RABBITMQ_URL: ${(error as Error).message}. Reintento en ${RECONNECT_DELAY_MS} ms`);
+        this.logger.warn(`No se pudo escuchar ${CONFIG_CHANGED} en GLOBALBOT_RABBITMQ_URL: ${(error as Error).message}. Reintento en ${RECONNECT_DELAY_MS} ms`);
         await sleep(RECONNECT_DELAY_MS);
       }
     }
   }
 
   private async listen(): Promise<void> {
-    const connection = await amqp.connect(this.config.localValue('PCI_RABBITMQ_URL')!);
+    const connection = await amqp.connect(this.config.localValue('GLOBALBOT_RABBITMQ_URL')!);
     this.connection = connection;
     connection.on('error', (error: Error) => this.logger.warn(`Error AMQP (pci): ${error.message}`));
     connection.on('close', () => {
       if (this.stopping || this.connection !== connection) return;
-      this.logger.warn('Se cortó la conexión a PCI_RABBITMQ_URL, reconectando…');
+      this.logger.warn('Se cortó la conexión a GLOBALBOT_RABBITMQ_URL, reconectando…');
       void sleep(RECONNECT_DELAY_MS).then(() => this.listenLoop());
     });
 
@@ -181,11 +189,11 @@ export class PciConfigSync implements OnModuleInit, OnModuleDestroy {
 
 /** Cola de config.changed de este proceso. */
 export function configQueueName(): string {
-  return `voicebot.config.${hostname()}-${process.pid}`;
+  return `globalvoice.config.${hostname()}-${process.pid}`;
 }
 
 /** Valida la forma de la respuesta de pci (contrato §3.1). Los mensajes no incluyen valores. */
-export function parseConfig(body: unknown): PciConfig {
+export function parseConfig(body: unknown): GlobalbotConfig {
   if (!isObject(body)) throw new Error('no es un objeto');
   if (typeof body.v !== 'number') throw new Error('falta v');
   if (body.v > CONTRACT_VERSION) throw new Error(`v=${body.v}, este voicebot entiende hasta v=${CONTRACT_VERSION}`);

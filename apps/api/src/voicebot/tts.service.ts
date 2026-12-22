@@ -9,7 +9,7 @@ export type TtsProvider = 'minimax' | 'piper' | 'elevenlabs';
 
 /** Las claves que definen cómo suena el TTS: si cambia una, los pregrabados se generan de nuevo. */
 export const TTS_VOICE_KEYS = [
-  'VOICEBOT_TTS_PROVIDER',
+  'GLOBALVOICE_TTS_PROVIDER',
   'MINIMAX_TTS_MODEL',
   'MINIMAX_TTS_VOICE_ID',
   'MINIMAX_TTS_SPEED',
@@ -27,7 +27,7 @@ export const TTS_VOICE_KEYS = [
 ];
 
 export function ttsProvider(config: VoicebotConfig): TtsProvider {
-  const value = config.get<string>('VOICEBOT_TTS_PROVIDER', 'minimax').trim().toLowerCase();
+  const value = config.get<string>('GLOBALVOICE_TTS_PROVIDER', 'minimax').trim().toLowerCase();
   return value === 'piper' || value === 'elevenlabs' ? value : 'minimax';
 }
 
@@ -70,7 +70,7 @@ export function ttsVoiceKey(config: VoicebotConfig): string {
 }
 
 /**
- * El TTS del voicebot (C66, C74): MiniMax, Piper o ElevenLabs según VOICEBOT_TTS_PROVIDER, leído
+ * El TTS del voicebot (C66, C74): MiniMax, Piper o ElevenLabs según GLOBALVOICE_TTS_PROVIDER, leído
  * en cada pedido (caliente). Con Piper o ElevenLabs, si falla antes de dar audio y hay
  * MINIMAX_TTS_VOICE_ID, esa oración sale por MiniMax.
  */

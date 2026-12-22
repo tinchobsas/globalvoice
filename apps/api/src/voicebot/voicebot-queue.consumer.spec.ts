@@ -20,7 +20,7 @@ describe('roomFromRoutingKey', () => {
 
 describe('VoicebotQueueConsumer', () => {
   const env: Record<string, string> = {
-    VOICEBOT_ENABLED: 'true',
+    GLOBALVOICE_ENABLED: 'true',
     RABBITMQ_URL: 'amqp://localhost',
     STT_EXCHANGE: 'stt.transcripts',
   };
@@ -67,8 +67,8 @@ describe('VoicebotQueueConsumer', () => {
 
   it('declara la cola con TTL y prefetch', async () => {
     await start();
-    expect(channel.assertQueue).toHaveBeenCalledWith('voicebot.turns', { durable: true, arguments: { 'x-message-ttl': 30000 } });
-    expect(channel.bindQueue).toHaveBeenCalledWith('voicebot.turns', 'stt.transcripts', 'transcript.#');
+    expect(channel.assertQueue).toHaveBeenCalledWith('globalvoice.turns', { durable: true, arguments: { 'x-message-ttl': 30000 } });
+    expect(channel.bindQueue).toHaveBeenCalledWith('globalvoice.turns', 'stt.transcripts', 'transcript.#');
     expect(channel.prefetch).toHaveBeenCalledWith(50);
   });
 
@@ -151,22 +151,22 @@ describe('VoicebotQueueConsumer', () => {
     expect(channel.ack).toHaveBeenCalledWith(msg);
   });
 
-  it('no se conecta con VOICEBOT_SOURCE=http', async () => {
-    env.VOICEBOT_SOURCE = 'http';
+  it('no se conecta con GLOBALVOICE_SOURCE=http', async () => {
+    env.GLOBALVOICE_SOURCE = 'http';
     try {
       await start();
       expect(amqp.connect).not.toHaveBeenCalled();
     } finally {
-      delete env.VOICEBOT_SOURCE;
+      delete env.GLOBALVOICE_SOURCE;
     }
   });
 
   it('si la cola existe con otro TTL (PRECONDITION_FAILED), la borra y la recrea', async () => {
     channel.assertQueue.mockRejectedValueOnce(Object.assign(new Error('PRECONDITION_FAILED - inequivalent arg x-message-ttl'), { code: 406 }));
     await start();
-    expect(channel.deleteQueue).toHaveBeenCalledWith('voicebot.turns');
+    expect(channel.deleteQueue).toHaveBeenCalledWith('globalvoice.turns');
     expect(channel.assertQueue).toHaveBeenCalledTimes(2);
-    expect(channel.assertQueue).toHaveBeenLastCalledWith('voicebot.turns', { durable: true, arguments: { 'x-message-ttl': 30000 } });
+    expect(channel.assertQueue).toHaveBeenLastCalledWith('globalvoice.turns', { durable: true, arguments: { 'x-message-ttl': 30000 } });
     expect(channel.consume).toHaveBeenCalled();
   });
 

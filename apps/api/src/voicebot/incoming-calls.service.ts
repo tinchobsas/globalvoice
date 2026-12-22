@@ -21,8 +21,8 @@ import { ActiveCall, ActiveCallsService, listenRoomOf, sanitize } from './active
 import { BotVoiceService } from './bot-voice.service';
 import { CallControl, ConversationService, VoiceRoute } from './conversation.service';
 import { GreetingService } from './greeting.service';
-import { VoiceTurnClient } from './pci/voice-turn.client';
-import { CallInfo, EndReason, TransferVia } from './pci/voice-turn.types';
+import { VoiceTurnClient } from './globalbot/voice-turn.client';
+import { CallInfo, EndReason, TransferVia } from './globalbot/voice-turn.types';
 
 /** Cada cuánto se listan los rooms para descubrir llamadas nuevas. */
 const POLL_MS = 1000;
@@ -33,12 +33,12 @@ export const STT_AGENT_NAME = 'stt-voicebot';
  * en drain se pierde (stt/docs/INTEGRATION.md §8.3): si el stt no entra, se borra y se pide de nuevo.
  */
 const STT_DISPATCH_ATTEMPTS = 3;
-/** Tope de llamadas simultáneas si VOICEBOT_MAX_CALLS no es un entero ≥ 1 (C46). */
+/** Tope de llamadas simultáneas si GLOBALVOICE_MAX_CALLS no es un entero ≥ 1 (C46). */
 const DEFAULT_MAX_CALLS = 3;
 /** Un room de una llamada que ya terminó no se vuelve a atender (LiveKit tarda en borrarlo). */
 const FINISHED_TTL_MS = 10 * 60_000;
 /** Claves `reconecta` (contrato §3.4): al cambiar, se cortan las llamadas y se vuelve a empezar. */
-const RESTART_KEYS = ['VOICEBOT_ENABLED', 'SIP_INBOUND_ENABLED', 'LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'];
+const RESTART_KEYS = ['GLOBALVOICE_ENABLED', 'SIP_INBOUND_ENABLED', 'LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'];
 /** Tasa del audio reenviado al room de escucha: la que mejor le viene al VAD/Whisper del STT. */
 const RELAY_SAMPLE_RATE = 16000;
 /**
@@ -105,10 +105,10 @@ interface CallState {
  *    worker del stt con `createDispatch(…, "stt-voicebot")`; si no entra, lo vuelve a pedir
  *    (dispatchStt). El stt nunca entra donde habla el bot.
  * 3. Registra la llamada (ActiveCallsService): recién ahí se atienden sus transcripciones.
- * 4. Saluda cuando LiveKit atendió de verdad (`sip.callStatus=active`) + VOICEBOT_ANSWER_MARGIN_MS,
+ * 4. Saluda cuando LiveKit atendió de verdad (`sip.callStatus=active`) + GLOBALVOICE_ANSWER_MARGIN_MS,
  *    con tope SIP_INBOUND_GREET_DELAY_MS (C62).
  *
- * Capacidad (C46): con VOICEBOT_MAX_CALLS llamadas atendidas, la siguiente oye VOICEBOT_BUSY_TEXT y
+ * Capacidad (C46): con GLOBALVOICE_MAX_CALLS llamadas atendidas, la siguiente oye GLOBALVOICE_BUSY_TEXT y
  * se corta, sin relay, stt, LLM ni registro. Lo mismo una llamada a la que el stt no entra tras los
  * reintentos. Las salientes con flujo (C63) también cuentan, desde que se discan. El tope es la
  * capacidad del worker `stt-voicebot`.
@@ -167,7 +167,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
   private get enabled(): boolean {
     const on = (key: string, fallback: string) =>
       ['true', '1', 'yes', 'on'].includes(this.config.get<string>(key, fallback).trim().toLowerCase());
-    return on('VOICEBOT_ENABLED', 'false') && on('SIP_INBOUND_ENABLED', 'false');
+    return on('GLOBALVOICE_ENABLED', 'false') && on('SIP_INBOUND_ENABLED', 'false');
   }
 
   /** (Re)arma con la config actual. Corta las llamadas en curso: son claves `reconecta`. */
@@ -230,7 +230,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * C63: reserva un lugar del tope (VOICEBOT_MAX_CALLS) para una saliente con flujo antes de
+   * C63: reserva un lugar del tope (GLOBALVOICE_MAX_CALLS) para una saliente con flujo antes de
    * discarla, así una entrante no lo ocupa mientras suena. false si no hay lugar (`busy`).
    */
   reserveOutbound(callId: string): boolean {
@@ -336,7 +336,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
     // Sin await entre contar y marcar: dos llamadas que entran juntas no pasan las dos.
     const max = this.maxCalls;
     if (this.answeredCount >= max) {
-      await this.sayBusy(call, `llamada al interno ${extension.number} de ${caller(participant)} con ${max} llamada(s) en curso (tope VOICEBOT_MAX_CALLS)`, participant);
+      await this.sayBusy(call, `llamada al interno ${extension.number} de ${caller(participant)} con ${max} llamada(s) en curso (tope GLOBALVOICE_MAX_CALLS)`, participant);
       return;
     }
 
@@ -348,7 +348,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
     const active: ActiveCall = { kind: 'sip', key: call.callKey, callId: call.callId, route: call.route, extension, calledNumber };
     if (!(await this.connectCall(call, participant, active))) return;
 
-    if (this.config.pciMode) {
+    if (this.config.globalbotMode) {
       // Con pci el saludo es la respuesta del turno `start` (contrato §5.3), y se pide ya: pci, el
       // LLM y el TTS tardan más que la espera. El primer audio espera a que LiveKit atienda (C62).
       const info: CallInfo = {
@@ -414,11 +414,11 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
   /**
    * C62: el participante SIP entra con `sip.callStatus=ringing`, con el teléfono todavía sonando; lo
    * que se reproduzca antes de que LiveKit atienda (`active`) no se oye. Se resuelve a
-   * VOICEBOT_ANSWER_MARGIN_MS de `active` (si ya entró atendido, solo el margen) o, si `active` no
+   * GLOBALVOICE_ANSWER_MARGIN_MS de `active` (si ya entró atendido, solo el margen) o, si `active` no
    * llega, al tope SIP_INBOUND_GREET_DELAY_MS desde que entró. También si la llamada termina antes.
    */
   private whenAnswered(call: CallState, participant: RemoteParticipant, enteredAt: number): Promise<void> {
-    const marginMs = Math.max(0, Number(this.config.get<string>('VOICEBOT_ANSWER_MARGIN_MS', '500')) || 0);
+    const marginMs = Math.max(0, Number(this.config.get<string>('GLOBALVOICE_ANSWER_MARGIN_MS', '500')) || 0);
     const capMs = Math.max(0, Number(this.config.get<string>('SIP_INBOUND_GREET_DELAY_MS', '8000')) || 0);
     const room = call.room;
     return new Promise<void>((resolve) => {
@@ -484,7 +484,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
    * C71: transferencia por puente. Llama al número externo por el trunk de /calls dentro del room de
    * la llamada (el que llama oye el tono mientras suena). Si atiende (200 OK), salen el bot y el
    * relay, va `call.ended` `transfer` y quedan las dos puntas solas. false si no atiende en
-   * VOICEBOT_TRANSFER_RING_MS, rechaza o falla: la charla dice el failText y corta.
+   * GLOBALVOICE_TRANSFER_RING_MS, rechaza o falla: la charla dice el failText y corta.
    */
   private async bridge(call: CallState, extension: string): Promise<boolean> {
     // pci manda dígitos con `+` inicial; un `tel:` se desarma, una URI `sip:` no se puede discar por el trunk.
@@ -493,7 +493,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
       this.logger.error(`[${call.callId}] puente a ${extension}: no es un número para el trunk saliente`);
       return false;
     }
-    const ringMs = Math.max(1000, Number(this.config.get<string>('VOICEBOT_TRANSFER_RING_MS', '25000')) || 25000);
+    const ringMs = Math.max(1000, Number(this.config.get<string>('GLOBALVOICE_TRANSFER_RING_MS', '25000')) || 25000);
     const identity = `${BRIDGE_PREFIX}${call.callKey}`;
     call.bridgeIdentity = identity;
     this.logger.log(`[${call.callId}] puente: llamo a ${number} por el trunk saliente (suena hasta ${ringMs} ms)`);
@@ -622,12 +622,12 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private get maxCalls(): number {
-    const max = Number(this.config.get<string>('VOICEBOT_MAX_CALLS', String(DEFAULT_MAX_CALLS)));
+    const max = Number(this.config.get<string>('GLOBALVOICE_MAX_CALLS', String(DEFAULT_MAX_CALLS)));
     return Number.isInteger(max) && max >= 1 ? max : DEFAULT_MAX_CALLS;
   }
 
   /**
-   * Dice VOICEBOT_BUSY_TEXT (pregrabado) en el room de la llamada y corta (C46). Si la llamada ya
+   * Dice GLOBALVOICE_BUSY_TEXT (pregrabado) en el room de la llamada y corta (C46). Si la llamada ya
    * estaba atendida, primero deja de atenderla: fuera de las llamadas activas, sin saludo ni charla.
    */
   private async sayBusy(call: CallState, why: string, participant?: RemoteParticipant): Promise<void> {
@@ -654,7 +654,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
   /**
    * C59: la llamada ya estaba abierta cuando arrancó el voicebot (se reinició en medio). pci ya no
    * tiene esa conversación en curso del lado del voicebot: no se reatiende (sin start ni
-   * call.started). Se dice VOICEBOT_PCI_DOWN_TEXT, se corta y va `call.ended` con `error`.
+   * call.started). Se dice GLOBALVOICE_GLOBALBOT_DOWN_TEXT, se corta y va `call.ended` con `error`.
    */
   private async sayStale(call: CallState, participant: RemoteParticipant): Promise<void> {
     if (call.busy || call.ended) return;
@@ -662,7 +662,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
     call.endReason = 'error';
     this.logger.warn(`[${call.callId}] la llamada de ${caller(participant)} ya estaba abierta cuando arrancó el voicebot: aviso y corte (C59)`);
     try {
-      const text = this.config.get<string>('VOICEBOT_PCI_DOWN_TEXT', '');
+      const text = this.config.get<string>('GLOBALVOICE_GLOBALBOT_DOWN_TEXT', '');
       if (text) {
         const audio = await this.greeting.literal(text);
         if (!call.ended) await this.voice.play(call.callId, once(audio.samples), { sampleRate: audio.sampleRate, signal: call.abort.signal });
@@ -670,7 +670,7 @@ export class IncomingCallsService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (!call.ended) this.logger.warn(`[${call.callId}] no se pudo decir el aviso: ${(error as Error).message}`);
     }
-    if (this.config.pciMode) this.turns.callEnded(call.callId, 'error', null);
+    if (this.config.globalbotMode) this.turns.callEnded(call.callId, 'error', null);
     await this.end(call, 'ya estaba abierta al arrancar el voicebot');
   }
 

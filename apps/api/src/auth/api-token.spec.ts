@@ -16,7 +16,7 @@ class ProtectedController {
 }
 
 /** Token del voicebot en los endpoints HTTP propios (contrato §2, C43). /calls* no lo usan: ver su spec. */
-describe('VOICEBOT_API_TOKEN en los endpoints HTTP', () => {
+describe('GLOBALVOICE_API_TOKEN en los endpoints HTTP', () => {
   let app: INestApplication;
   let base: string;
 
@@ -38,19 +38,19 @@ describe('VOICEBOT_API_TOKEN en los endpoints HTTP', () => {
   });
 
   it('sin el token (o con otro) → 401; con el token, pasa', async () => {
-    await start({ VOICEBOT_API_TOKEN: 'secreto' });
+    await start({ GLOBALVOICE_API_TOKEN: 'secreto' });
     expect(await post()).toBe(401);
     expect(await post('otro')).toBe(401);
     expect(await post('secreto')).toBe(201);
   });
 
-  it('con pci y sin VOICEBOT_API_TOKEN no pasa nadie (falla cerrado)', async () => {
-    await start({ PCI_URL: 'http://pci' });
+  it('con pci y sin GLOBALVOICE_API_TOKEN no pasa nadie (falla cerrado)', async () => {
+    await start({ GLOBALBOT_URL: 'http://pci' });
     expect(await post()).toBe(401);
     expect(await post('algo')).toBe(401);
   });
 
-  it('en modo local sin VOICEBOT_API_TOKEN queda abierto (dev sin pci)', async () => {
+  it('en modo local sin GLOBALVOICE_API_TOKEN queda abierto (dev sin pci)', async () => {
     await start({});
     expect(await post()).toBe(201);
   });

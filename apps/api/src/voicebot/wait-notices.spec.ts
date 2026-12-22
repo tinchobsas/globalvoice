@@ -3,11 +3,11 @@ import { fixedWaitTexts, lines, pickWaitText, waitTexts, WaitTextsUsed } from '.
 
 describe('avisos de espera (C65): textos', () => {
   const config = fakeConfig({
-    VOICEBOT_FILLER_TEXT: 'Un momento…',
-    VOICEBOT_WAIT_TEXTS: 'Sigo acá.\n  Dame un segundito.  \n\nYa casi.\r\n',
-    VOICEBOT_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.\nBusco la información.',
-    VOICEBOT_WAIT_TEXTS_TICKET: 'Estoy cargando el pedido.',
-    VOICEBOT_WAIT_TEXTS_DELAY: 'Esperá {label}.',
+    GLOBALVOICE_FILLER_TEXT: 'Un momento…',
+    GLOBALVOICE_WAIT_TEXTS: 'Sigo acá.\n  Dame un segundito.  \n\nYa casi.\r\n',
+    GLOBALVOICE_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.\nBusco la información.',
+    GLOBALVOICE_WAIT_TEXTS_TICKET: 'Estoy cargando el pedido.',
+    GLOBALVOICE_WAIT_TEXTS_DELAY: 'Esperá {label}.',
   });
 
   it('lines: un texto por línea, recortado y sin vacías', () => {
@@ -25,8 +25,8 @@ describe('avisos de espera (C65): textos', () => {
     expect(waitTexts(config)).toEqual(['Sigo acá.', 'Dame un segundito.', 'Ya casi.']);
   });
 
-  it('sin genéricos, VOICEBOT_FILLER_TEXT; sin nada, ninguno', () => {
-    expect(waitTexts(fakeConfig({ VOICEBOT_FILLER_TEXT: 'Un momento…' }))).toEqual(['Un momento…']);
+  it('sin genéricos, GLOBALVOICE_FILLER_TEXT; sin nada, ninguno', () => {
+    expect(waitTexts(fakeConfig({ GLOBALVOICE_FILLER_TEXT: 'Un momento…' }))).toEqual(['Un momento…']);
     expect(waitTexts(fakeConfig({}))).toEqual([]);
   });
 

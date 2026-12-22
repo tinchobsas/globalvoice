@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { CONTRACT_VERSION } from '../../config/pci-config.sync';
-import { BrokerMessage, PciBrokerService, VOICE_EVENTS_QUEUE, VOICE_TURN_QUEUE } from './pci-broker.service';
+import { CONTRACT_VERSION } from '../../config/globalbot-config.sync';
+import { BrokerMessage, GlobalbotBrokerService, VOICE_EVENTS_QUEUE, VOICE_TURN_QUEUE } from './globalbot-broker.service';
 import { CallInfo, EndReason, parseProgress, parseReply, Spoken, TurnProgress, VoiceTurnReply, VoiceTurnRequest } from './voice-turn.types';
 
 interface Pending {
@@ -18,7 +18,7 @@ export type LateReplyHandler = (callId: string, reply: VoiceTurnReply) => void;
 export type AliveHandler = (callId: string) => void;
 
 /**
- * Turnos por RPC contra pci (`voice.turn`, contrato §5.3) y eventos de llamada (`voice.events`, §5.2).
+ * Turnos por RPC contra pci (`globalvoice.turn`, contrato §5.3) y eventos de llamada (`globalvoice.events`, §5.2).
  *
  * - `request` manda el turno y devuelve la respuesta; si se deja de esperar (`abandon`, timeout),
  *   una respuesta que llega después va a `onLate` solo si es `committed` (C31): el resto se descarta.
@@ -35,7 +35,7 @@ export class VoiceTurnClient implements OnModuleInit {
   private late?: LateReplyHandler;
   private alive?: AliveHandler;
 
-  constructor(private readonly broker: PciBrokerService) {}
+  constructor(private readonly broker: GlobalbotBrokerService) {}
 
   onModuleInit(): void {
     this.broker.onReply((message) => this.onReply(message));
@@ -68,7 +68,7 @@ export class VoiceTurnClient implements OnModuleInit {
       this.pending.set(correlationId, { callId: request.callId, turnId: request.turnId, resolve, onProgress });
     });
     const sent = this.broker.publish(VOICE_TURN_QUEUE, {
-      pattern: 'voice.turn',
+      pattern: 'globalvoice.turn',
       correlationId,
       replyTo: this.broker.replyQueue,
       timestamp: new Date().toISOString(),

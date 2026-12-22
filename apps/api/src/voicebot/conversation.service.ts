@@ -8,8 +8,8 @@ import { ChatMessage, VoiceLlmService } from './voice-llm.service';
 import { TtsService } from './tts.service';
 import { englishWords } from './english-words';
 import { GreetingService } from './greeting.service';
-import { VoiceTurnClient } from './pci/voice-turn.client';
-import { CallInfo, EndReason, Spoken, TransferVia, TurnAction, TurnKind, TurnProgress, VoiceTurnReply } from './pci/voice-turn.types';
+import { VoiceTurnClient } from './globalbot/voice-turn.client';
+import { CallInfo, EndReason, Spoken, TransferVia, TurnAction, TurnKind, TurnProgress, VoiceTurnReply } from './globalbot/voice-turn.types';
 import { untilForeignScript } from './foreign-script';
 import { eager, ReplyAudio, splitSentences } from './reply-audio';
 import { TurnClock } from './turn-clock';
@@ -107,7 +107,7 @@ interface RoomState {
   pending: Pending[];
   /** El turno en curso; mientras exista, lo nuevo se acumula en `pending`. */
   running: Promise<void> | null;
-  /** Espera de VOICEBOT_TURN_DEBOUNCE_MS antes de arrancar un turno. */
+  /** Espera de GLOBALVOICE_TURN_DEBOUNCE_MS antes de arrancar un turno. */
   debounce?: NodeJS.Timeout;
   turn?: Turn;
   history: ChatMessage[];
@@ -121,7 +121,7 @@ interface RoomState {
    * speech_started (o el speech_ended) de la siguiente.
    */
   transcriptsDue: number;
-  /** Hasta cuándo se esperan (epoch ms): VOICEBOT_TRANSCRIPT_WAIT_MS desde la última novedad. */
+  /** Hasta cuándo se esperan (epoch ms): GLOBALVOICE_TRANSCRIPT_WAIT_MS desde la última novedad. */
   transcriptDueBy: number;
   /** Quienes esperan que el usuario suelte la palabra: se despiertan en cada señal o transcripción. */
   waiters: Set<() => void>;
@@ -154,22 +154,22 @@ interface SayOptions {
  *
  * Turnos: el STT corta la frase en cada pausa, así que lo que llega mientras el bot
  * piensa o habla se acumula y, al liberarse, va todo junto al LLM como un solo turno
- * (no una respuesta por fragmento). Con VOICEBOT_TURN_DEBOUNCE_MS > 0 además se espera
+ * (no una respuesta por fragmento). Con GLOBALVOICE_TURN_DEBOUNCE_MS > 0 además se espera
  * ese silencio antes de arrancar, para juntar una frase cortada aunque el bot esté libre.
  *
- * Interrupción (barge-in, VOICEBOT_BARGE_IN): si llega una frase mientras hay un turno en
+ * Interrupción (barge-in, GLOBALVOICE_BARGE_IN): si llega una frase mientras hay un turno en
  * curso, se corta todo. Si el bot todavía estaba pensando, lo nuevo se junta con lo anterior
  * y el turno arranca de nuevo. Si ya estaba hablando, se calla en el acto y al historial va
  * solo lo que se llegó a oír, para que el LLM sepa que lo cortaron.
- * VOICEBOT_BARGE_IN_MIN_WORDS evita que un "ajá" o un "sí" corte al bot.
+ * GLOBALVOICE_BARGE_IN_MIN_WORDS evita que un "ajá" o un "sí" corte al bot.
  *
  * Señales de voz del VAD (speechSignal): llegan antes que el texto, y el VAD no espera a Whisper:
  * el speech_started de una frase puede llegar antes que la transcripción de la anterior. Por eso
  * se cuentan las frases terminadas que esperan su texto (transcriptsDue). speech_started mientras
  * el bot habla → se calla ya, pero solo la reproducción: si después no llega texto (era
- * ruido), retoma donde quedó (VOICEBOT_RESUME_REWIND_MS, VOICEBOT_MAX_RESUMES). Mientras el
+ * ruido), retoma donde quedó (GLOBALVOICE_RESUME_REWIND_MS, GLOBALVOICE_MAX_RESUMES). Mientras el
  * usuario habla, y tras speech_ended hasta que llega su transcripción (máx.
- * VOICEBOT_TRANSCRIPT_WAIT_MS), el bot no arranca un turno ni empieza a hablar.
+ * GLOBALVOICE_TRANSCRIPT_WAIT_MS), el bot no arranca un turno ni empieza a hablar.
  *
  * El historial vive en memoria: se pierde al reiniciar la API.
  */
@@ -186,7 +186,7 @@ const FILLER_GAP_MS = 250;
 const PROGRESS_MARGIN_MS = 1000;
 
 /**
- * Con PCI_URL los turnos los decide pci (contrato §5, H3): cada turno va por RPC (`voice.turn`) y
+ * Con GLOBALBOT_URL los turnos los decide pci (contrato §5, H3): cada turno va por RPC (`globalvoice.turn`) y
  * el voicebot dice lo que pci responde (`say` literal/guided/delegate, `hangup`, `transfer`).
  * El voicebot nunca inventa el próximo paso (DA11): sin pci, avisa y corta. La charla libre
  * (LLM con el historial) queda solo para el modo local.
@@ -286,7 +286,7 @@ export class ConversationService implements OnModuleInit {
     if (!text) return false;
 
     const state = this.state(route);
-    if (this.config.pciMode && !state.remote) {
+    if (this.config.globalbotMode && !state.remote) {
       this.logger.warn(`[${route.listen}] con pci solo se atienden llamadas (no hay una en este room): descartado "${text.slice(0, 80)}"`);
       return false;
     }
@@ -294,7 +294,7 @@ export class ConversationService implements OnModuleInit {
     state.route = route;
     state.pending.push({ text, onSettled, receivedAt: Date.now(), transcribedAt: Date.parse(event.timestamp) });
     // Llegó una de las transcripciones que se esperaban. Si quedan otras en camino, se las sigue
-    // esperando (VOICEBOT_TRANSCRIPT_WAIT_MS desde ahora: el STT está avanzando).
+    // esperando (GLOBALVOICE_TRANSCRIPT_WAIT_MS desde ahora: el STT está avanzando).
     state.transcriptsDue = Math.max(0, state.transcriptsDue - 1);
     state.transcriptDueBy = state.transcriptsDue > 0 ? Date.now() + this.transcriptWaitMs : 0;
     this.cancelNoInput(state.remote);
@@ -304,12 +304,12 @@ export class ConversationService implements OnModuleInit {
 
   /**
    * Tecla del que llama (C57). Interrumpe como una frase ya transcripta, sin
-   * VOICEBOT_BARGE_IN_MIN_WORDS, y entra como pendiente del turno. Con pci va como `dtmf` del
+   * GLOBALVOICE_BARGE_IN_MIN_WORDS, y entra como pendiente del turno. Con pci va como `dtmf` del
    * turno `user`; en modo local, como el dígito en texto. Devuelve false si se descartó.
    */
   dtmf(route: VoiceRoute, digit: string): boolean {
     const state = this.state(route);
-    if (this.config.pciMode && !state.remote) return false;
+    if (this.config.globalbotMode && !state.remote) return false;
     state.route = route;
     const now = Date.now();
     state.pending.push(state.remote ? { text: '', dtmf: digit, receivedAt: now, transcribedAt: now } : { text: digit, receivedAt: now, transcribedAt: now });
@@ -320,7 +320,7 @@ export class ConversationService implements OnModuleInit {
 
   /**
    * Algo nuevo en `pending`: si hay un turno en curso se suma al próximo (y, si `interrupts`, se
-   * corta el actual para que sea ya); si no, arranca un turno (tras VOICEBOT_TURN_DEBOUNCE_MS si
+   * corta el actual para que sea ya); si no, arranca un turno (tras GLOBALVOICE_TURN_DEBOUNCE_MS si
    * `debounce`).
    */
   private schedule(state: RoomState, what: string, interrupts: boolean, debounce: boolean): void {
@@ -339,7 +339,7 @@ export class ConversationService implements OnModuleInit {
       return;
     }
 
-    const debounceMs = debounce ? Number(this.config.get<string>('VOICEBOT_TURN_DEBOUNCE_MS', '0')) : 0;
+    const debounceMs = debounce ? Number(this.config.get<string>('GLOBALVOICE_TURN_DEBOUNCE_MS', '0')) : 0;
     if (debounceMs > 0) {
       clearTimeout(state.debounce);
       state.debounce = setTimeout(() => this.start(state), debounceMs);
@@ -395,7 +395,7 @@ export class ConversationService implements OnModuleInit {
       }
       // Qué es ruido lo decide el VAD del STT: speech_started sale recién tras
       // STT_SPEECH_CONFIRM_MS de voz sostenida, así que acá se obedece en el acto.
-      // VOICEBOT_BARGE_IN_SPEECH_MS > 0 agrega un margen propio: si en ese tiempo llega
+      // GLOBALVOICE_BARGE_IN_SPEECH_MS > 0 agrega un margen propio: si en ese tiempo llega
       // speech_ended, el bot sigue.
       const turn = state.turn;
       if (turn?.phase === 'speaking' && !turn.abort.signal.aborted && this.bargeInEnabled) {
@@ -408,7 +408,7 @@ export class ConversationService implements OnModuleInit {
           turn.playback?.abort(); // solo el audio: si era ruido, retoma
         };
         clearTimeout(state.bargeInTimer);
-        const marginMs = Number(this.config.get<string>('VOICEBOT_BARGE_IN_SPEECH_MS', '0'));
+        const marginMs = Number(this.config.get<string>('GLOBALVOICE_BARGE_IN_SPEECH_MS', '0'));
         if (marginMs > 0) state.bargeInTimer = setTimeout(cut, marginMs);
         else cut();
       }
@@ -455,27 +455,27 @@ export class ConversationService implements OnModuleInit {
   }
 
   private get transcriptWaitMs(): number {
-    return Number(this.config.get<string>('VOICEBOT_TRANSCRIPT_WAIT_MS', '3000'));
+    return Number(this.config.get<string>('GLOBALVOICE_TRANSCRIPT_WAIT_MS', '3000'));
   }
 
   private get bargeInEnabled(): boolean {
-    return ['true', '1', 'yes', 'on'].includes(this.config.get<string>('VOICEBOT_BARGE_IN', 'true').trim().toLowerCase());
+    return ['true', '1', 'yes', 'on'].includes(this.config.get<string>('GLOBALVOICE_BARGE_IN', 'true').trim().toLowerCase());
   }
 
   private interrupts(text: string): boolean {
-    const minWords = Number(this.config.get<string>('VOICEBOT_BARGE_IN_MIN_WORDS', '2'));
+    const minWords = Number(this.config.get<string>('GLOBALVOICE_BARGE_IN_MIN_WORDS', '2'));
     return this.bargeInEnabled && text.split(/\s+/).filter(Boolean).length >= minWords;
   }
 
   /**
    * Cuánto falta para que el usuario "suelte la palabra": mientras habla (con tope
-   * VOICEBOT_SPEECH_HOLD_MAX_MS por si se pierde el speech_ended) y, tras callarse, hasta
+   * GLOBALVOICE_SPEECH_HOLD_MAX_MS por si se pierde el speech_ended) y, tras callarse, hasta
    * que llega su transcripción. 0 = el bot puede hablar.
    */
   private floorWaitMs(state: RoomState): number {
     const now = Date.now();
     if (state.userSpeakingSince) {
-      const until = state.userSpeakingSince + Number(this.config.get<string>('VOICEBOT_SPEECH_HOLD_MAX_MS', '15000'));
+      const until = state.userSpeakingSince + Number(this.config.get<string>('GLOBALVOICE_SPEECH_HOLD_MAX_MS', '15000'));
       if (until > now) return until - now;
     }
     // Venció la espera: lo que no llegó era ruido (el STT lo descartó) o viene muy atrasado.
@@ -748,8 +748,8 @@ export class ConversationService implements OnModuleInit {
 
   /**
    * Manda un turno a pci y dice la respuesta. Mientras espera: avisos desde los
-   * VOICEBOT_FILLER_AFTER_MS (C65) y fallback a los VOICEBOT_TURN_TIMEOUT_MS (§5.5), que cada
-   * `progress` de pci estira hasta VOICEBOT_TURN_TIMEOUT_MAX_MS. 'restart' = el
+   * GLOBALVOICE_FILLER_AFTER_MS (C65) y fallback a los GLOBALVOICE_TURN_TIMEOUT_MS (§5.5), que cada
+   * `progress` de pci estira hasta GLOBALVOICE_TURN_TIMEOUT_MAX_MS. 'restart' = el
    * usuario habló mientras tanto y la respuesta no era committed: se rehace con `supersedes`.
    * `dtmf`: tecla del turno `user` (C57); con tecla, `text` vacío no se manda.
    */
@@ -770,7 +770,7 @@ export class ConversationService implements OnModuleInit {
     const sentAt = Date.now();
     const notices = this.waitNotices(state, remote, sentAt);
     const limit: Deadline = { at: sentAt + this.turnTimeoutMs };
-    const maxAt = sentAt + Math.max(this.turnTimeoutMs, Number(this.config.get<string>('VOICEBOT_TURN_TIMEOUT_MAX_MS', '20000')));
+    const maxAt = sentAt + Math.max(this.turnTimeoutMs, Number(this.config.get<string>('GLOBALVOICE_TURN_TIMEOUT_MAX_MS', '20000')));
     let waiting = true;
     // C65: pci entró a un paso lento. Los avisos pasan a ser de ese motivo y el límite se corre a
     // lo que puede tardar ese paso, sin pasar del tope desde que se mandó el turno.
@@ -908,7 +908,7 @@ export class ConversationService implements OnModuleInit {
       this.logger.error(
         `[${route.listen}] falló la transferencia al ${transfer.extension}: ${failText ? 'failText' : 'aviso de pci caído'} y corte`,
       );
-      await this.sayFixed(state, turn, failText || this.config.get<string>('VOICEBOT_PCI_DOWN_TEXT', ''));
+      await this.sayFixed(state, turn, failText || this.config.get<string>('GLOBALVOICE_GLOBALBOT_DOWN_TEXT', ''));
       await this.hangupTail(turn);
       if (!state.closed) remote.control.hangup(failText ? 'bot_hangup' : 'error');
       return 'done';
@@ -989,9 +989,9 @@ export class ConversationService implements OnModuleInit {
   /** Turno que venció o volvió con error: fallback, o aviso y corte si pci no está (DA11). */
   private async failed(state: RoomState, remote: RemoteCall, turn: Turn, kind: TurnKind): Promise<void> {
     remote.failures += 1;
-    const max = Math.max(1, Number(this.config.get<string>('VOICEBOT_MAX_TURN_FAILURES', '2')) || 2);
+    const max = Math.max(1, Number(this.config.get<string>('GLOBALVOICE_MAX_TURN_FAILURES', '2')) || 2);
     const down = kind === 'start' || remote.failures >= max;
-    const key = down ? 'VOICEBOT_PCI_DOWN_TEXT' : 'VOICEBOT_FALLBACK_TEXT';
+    const key = down ? 'GLOBALVOICE_GLOBALBOT_DOWN_TEXT' : 'GLOBALVOICE_FALLBACK_TEXT';
     if (down) this.logger.error(`[${state.route.listen}] pci no disponible (${kind === 'start' ? 'falló el start' : `${remote.failures} fallas seguidas`}): aviso y corte`);
     await this.sayFixed(state, turn, this.config.get<string>(key, ''), down);
     if (down) await this.hangupTail(turn);
@@ -999,12 +999,12 @@ export class ConversationService implements OnModuleInit {
   }
 
   /**
-   * Antes de cortar, `VOICEBOT_HANGUP_TAIL_MS` (1500): lo último ya salió del bot pero todavía
+   * Antes de cortar, `GLOBALVOICE_HANGUP_TAIL_MS` (1500): lo último ya salió del bot pero todavía
    * viaja por LiveKit, el SIP y la central hasta el teléfono (medio segundo a un segundo). Cortar
    * en el acto se comía la despedida entera (2026-12-13). Si la persona corta antes, no se espera.
    */
   private hangupTail(turn: Turn): Promise<void> {
-    const ms = Math.max(0, Number(this.config.get<string>('VOICEBOT_HANGUP_TAIL_MS', '1500')) || 0);
+    const ms = Math.max(0, Number(this.config.get<string>('GLOBALVOICE_HANGUP_TAIL_MS', '1500')) || 0);
     const signal = turn.abort.signal;
     if (!ms || signal.aborted) return Promise.resolve();
     return new Promise((resolve) => {
@@ -1032,8 +1032,8 @@ export class ConversationService implements OnModuleInit {
 
   /**
    * Avisos durante esperas largas (C65, §5.5; reemplaza el relleno único de C49). Desde que se
-   * manda el turno: el primero a VOICEBOT_FILLER_AFTER_MS, los siguientes cada
-   * VOICEBOT_WAIT_INTERVAL_MS desde que terminó de sonar el anterior, hasta VOICEBOT_WAIT_MAX. Cubren
+   * manda el turno: el primero a GLOBALVOICE_FILLER_AFTER_MS, los siguientes cada
+   * GLOBALVOICE_WAIT_INTERVAL_MS desde que terminó de sonar el anterior, hasta GLOBALVOICE_WAIT_MAX. Cubren
    * la espera de pci y la del LLM de voz y el TTS hasta que la respuesta tiene audio. Del motivo del
    * último `progress` de pci; genéricos si no hubo o si pci ya respondió. Cada uno va en un turno
    * propio: si el usuario lo corta, no se retoma y la respuesta se sigue esperando igual.
@@ -1044,9 +1044,9 @@ export class ConversationService implements OnModuleInit {
    * el usuario está hablando, la cuenta vuelve a empezar cuando suelta la palabra.
    */
   private waitNotices(state: RoomState, remote: RemoteCall, sentAt: number): Notices {
-    const afterMs = Number(this.config.get<string>('VOICEBOT_FILLER_AFTER_MS', '1500'));
-    const intervalMs = Math.max(0, Number(this.config.get<string>('VOICEBOT_WAIT_INTERVAL_MS', '4500')) || 0);
-    const max = Number(this.config.get<string>('VOICEBOT_WAIT_MAX', '3'));
+    const afterMs = Number(this.config.get<string>('GLOBALVOICE_FILLER_AFTER_MS', '1500'));
+    const intervalMs = Math.max(0, Number(this.config.get<string>('GLOBALVOICE_WAIT_INTERVAL_MS', '4500')) || 0);
+    const max = Number(this.config.get<string>('GLOBALVOICE_WAIT_MAX', '3'));
     let cancelled = false;
     let response: ReplyAudio | undefined;
     let playing: Promise<void> = Promise.resolve();
@@ -1166,7 +1166,7 @@ export class ConversationService implements OnModuleInit {
   }
 
   private get turnTimeoutMs(): number {
-    return Number(this.config.get<string>('VOICEBOT_TURN_TIMEOUT_MS', '8000'));
+    return Number(this.config.get<string>('GLOBALVOICE_TURN_TIMEOUT_MS', '8000'));
   }
 
   /**
@@ -1207,8 +1207,8 @@ export class ConversationService implements OnModuleInit {
     }
 
     const id = randomUUID();
-    const rewind = Math.round((audio.sampleRate * Number(this.config.get<string>('VOICEBOT_RESUME_REWIND_MS', '1000'))) / 1000);
-    const maxResumes = Number(this.config.get<string>('VOICEBOT_MAX_RESUMES', '5'));
+    const rewind = Math.round((audio.sampleRate * Number(this.config.get<string>('GLOBALVOICE_RESUME_REWIND_MS', '1000'))) / 1000);
+    const maxResumes = Number(this.config.get<string>('GLOBALVOICE_MAX_RESUMES', '5'));
     let offset = 0; // desde qué sample se reproduce en este intento
     let heard = 0;
     let resumes = 0;
@@ -1273,7 +1273,7 @@ export class ConversationService implements OnModuleInit {
       state.remote.lastSpoken = { turnId: options.turnId, heardText: interrupted ? audio.heardText(heard) : audio.text, interrupted };
     }
     if (!state.closed && options.record !== false) {
-      const maxMessages = Number(this.config.get<string>('VOICEBOT_HISTORY_TURNS', '10')) * 2;
+      const maxMessages = Number(this.config.get<string>('GLOBALVOICE_HISTORY_TURNS', '10')) * 2;
       if (userText !== null) state.history.push({ role: 'user', content: userText });
       state.history.push({ role: 'assistant', content: interrupted ? audio.heardText(heard) : audio.text });
       state.history.splice(0, Math.max(0, state.history.length - maxMessages));
@@ -1283,15 +1283,15 @@ export class ConversationService implements OnModuleInit {
   }
 
   /**
-   * Ruido en la línea (C58): el VAD calló al bot más veces que VOICEBOT_MAX_RESUMES y nunca llegó
-   * texto. Dice VOICEBOT_NOISE_TEXT entero, sin esperar a que el usuario "suelte la palabra" (es
+   * Ruido en la línea (C58): el VAD calló al bot más veces que GLOBALVOICE_MAX_RESUMES y nunca llegó
+   * texto. Dice GLOBALVOICE_NOISE_TEXT entero, sin esperar a que el usuario "suelte la palabra" (es
    * ruido) y sin que nada lo corte; lo que llegue mientras tanto queda para el turno siguiente.
    * No va al historial ni a pci, y la llamada sigue.
    */
   private async sayNoise(state: RoomState, turn: Turn, resumes: number): Promise<void> {
     const route = state.route;
     this.logger.warn(`[${route.listen}] ruido: ${resumes} retomas, aviso de ruido`);
-    const text = this.config.get<string>('VOICEBOT_NOISE_TEXT', '');
+    const text = this.config.get<string>('GLOBALVOICE_NOISE_TEXT', '');
     if (!text || state.closed) return;
     try {
       const pcm = await this.literals.literal(text);

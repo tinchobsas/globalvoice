@@ -5,9 +5,9 @@ import { BotReply, CallControl, ConversationService, VoiceRoute } from './conver
 import { GreetingService } from './greeting.service';
 import { VoiceLlmService } from './voice-llm.service';
 import { TtsService } from './tts.service';
-import { BrokerMessage, PciBrokerService, ReplyHandler } from './pci/pci-broker.service';
-import { VoiceTurnClient } from './pci/voice-turn.client';
-import { CallInfo, TurnAction, VoiceTurnRequest } from './pci/voice-turn.types';
+import { BrokerMessage, GlobalbotBrokerService, ReplyHandler } from './globalbot/globalbot-broker.service';
+import { VoiceTurnClient } from './globalbot/voice-turn.client';
+import { CallInfo, TurnAction, VoiceTurnRequest } from './globalbot/voice-turn.types';
 
 /**
  * El canal de voz contra un pci falso (contrato §5, H3): VoiceTurnClient de verdad sobre un broker
@@ -27,11 +27,11 @@ class FakePci {
   private handler?: ReplyHandler;
 
   readonly broker = {
-    replyQueue: 'voicebot.rpc.reply.test',
+    replyQueue: 'globalvoice.rpc.reply.test',
     onReply: (handler: ReplyHandler) => (this.handler = handler),
     publish: (queue: string, message: BrokerMessage) => {
       if (!this.up) return false;
-      if (queue === 'voice.events') {
+      if (queue === 'globalvoice.events') {
         this.events.push(message);
         return true;
       }
@@ -54,7 +54,7 @@ class FakePci {
   progress(index: number, data: { reason: string; label?: string; expectedMs?: number; turnId?: string }): void {
     const { correlationId, request } = this.waiting[index];
     this.handler?.({
-      pattern: 'voice.turn.reply',
+      pattern: 'globalvoice.turn.reply',
       correlationId,
       timestamp: new Date().toISOString(),
       data: { v: 1, kind: 'progress', turnId: request.turnId, ...data },
@@ -63,7 +63,7 @@ class FakePci {
 
   private reply(correlationId: string, turnId: string, script: Exclude<Script, 'silence'>): void {
     this.handler?.({
-      pattern: 'voice.turn.reply',
+      pattern: 'globalvoice.turn.reply',
       correlationId,
       timestamp: new Date().toISOString(),
       data: { v: 1, turnId, actions: [], awaitInput: true, committed: false, error: null, ...script },
@@ -98,18 +98,18 @@ class TestConversation extends ConversationService {
 
 function build(env: Record<string, string> = {}) {
   const config = fakeConfig({
-    PCI_URL: 'http://pci',
-    VOICEBOT_TURN_TIMEOUT_MS: '300',
-    VOICEBOT_FILLER_AFTER_MS: '0',
-    VOICEBOT_FILLER_TEXT: 'Un momento…',
-    VOICEBOT_FALLBACK_TEXT: 'No te entendí.',
-    VOICEBOT_PCI_DOWN_TEXT: 'No podemos atenderte.',
-    VOICEBOT_MAX_TURN_FAILURES: '2',
-    VOICEBOT_HANGUP_TAIL_MS: '0',
+    GLOBALBOT_URL: 'http://pci',
+    GLOBALVOICE_TURN_TIMEOUT_MS: '300',
+    GLOBALVOICE_FILLER_AFTER_MS: '0',
+    GLOBALVOICE_FILLER_TEXT: 'Un momento…',
+    GLOBALVOICE_FALLBACK_TEXT: 'No te entendí.',
+    GLOBALVOICE_GLOBALBOT_DOWN_TEXT: 'No podemos atenderte.',
+    GLOBALVOICE_MAX_TURN_FAILURES: '2',
+    GLOBALVOICE_HANGUP_TAIL_MS: '0',
     ...env,
   });
   const pci = new FakePci();
-  const turns = new VoiceTurnClient(pci.broker as unknown as PciBrokerService);
+  const turns = new VoiceTurnClient(pci.broker as unknown as GlobalbotBrokerService);
   turns.onModuleInit();
 
   const llmMs = Number(env.TEST_LLM_MS ?? '0');
@@ -218,8 +218,8 @@ describe('ConversationService con pci (contrato §5)', () => {
     await t.idle();
 
     expect(t.pci.events.map((e) => e.pattern)).toEqual(['call.started']);
-    expect(t.pci.events[0].data).toMatchObject({ v: 1, callId: 'int-201_a', extension: '201', callerNumber: '1555', direction: 'inbound', startedAt: '2026-10-24T15:00:00.000Z' });
-    expect(t.pci.requests[0]).toMatchObject({ v: 1, callId: 'int-201_a', kind: 'start', call: info });
+    expect(t.pci.events[0].data).toMatchObject({ v: 2, callId: 'int-201_a', extension: '201', callerNumber: '1555', direction: 'inbound', startedAt: '2026-10-24T15:00:00.000Z' });
+    expect(t.pci.requests[0]).toMatchObject({ v: 2, callId: 'int-201_a', kind: 'start', call: info });
     expect(t.pci.requests[0].text).toBeUndefined();
     expect(t.literal).toHaveBeenCalledWith('Hola, Mesa de Ayuda.');
     expect(t.spoken).toEqual(['Hola, Mesa de Ayuda.']);
@@ -280,8 +280,8 @@ describe('ConversationService con pci (contrato §5)', () => {
     expect(t.control.hangup).toHaveBeenCalledWith('bot_hangup');
   });
 
-  it('hangup: espera VOICEBOT_HANGUP_TAIL_MS después de la despedida antes de cortar', async () => {
-    const t = build({ VOICEBOT_HANGUP_TAIL_MS: '150' });
+  it('hangup: espera GLOBALVOICE_HANGUP_TAIL_MS después de la despedida antes de cortar', async () => {
+    const t = build({ GLOBALVOICE_HANGUP_TAIL_MS: '150' });
     t.pci.script = () => ({ actions: [say('Gracias por comunicarte.'), { type: 'hangup' }], committed: true });
     t.startCall();
     await until(() => t.spoken.length > 0);
@@ -358,7 +358,7 @@ describe('ConversationService con pci (contrato §5)', () => {
   });
 
   it('sin broker el turno falla enseguida (sin esperar el timeout)', async () => {
-    const t = build({ VOICEBOT_TURN_TIMEOUT_MS: '60000' });
+    const t = build({ GLOBALVOICE_TURN_TIMEOUT_MS: '60000' });
     t.pci.up = false;
     t.startCall();
     await until(() => t.control.hangup.mock.calls.length > 0, 500);
@@ -425,7 +425,7 @@ describe('ConversationService con pci (contrato §5)', () => {
     expect(t.spoken).toEqual(['No te entendí.', 'Te creé el ticket 42.']);
   });
 
-  it('VOICEBOT_MAX_TURN_FAILURES fallas seguidas: aviso de pci caído y corte', async () => {
+  it('GLOBALVOICE_MAX_TURN_FAILURES fallas seguidas: aviso de pci caído y corte', async () => {
     const t = build();
     t.pci.script = (r) => (r.kind === 'start' ? { actions: [] } : { error: 'db_down' });
     t.startCall();
@@ -490,8 +490,8 @@ describe('ConversationService con pci (contrato §5)', () => {
     expect(t.pci.requests[1].previous!.heardText).toMatch(/…$/);
   });
 
-  it('relleno: si pci tarda más que VOICEBOT_FILLER_AFTER_MS, "Un momento…" una sola vez', async () => {
-    const t = build({ VOICEBOT_FILLER_AFTER_MS: '30', VOICEBOT_TURN_TIMEOUT_MS: '2000' });
+  it('relleno: si pci tarda más que GLOBALVOICE_FILLER_AFTER_MS, "Un momento…" una sola vez', async () => {
+    const t = build({ GLOBALVOICE_FILLER_AFTER_MS: '30', GLOBALVOICE_TURN_TIMEOUT_MS: '2000' });
     t.pci.script = (r) => (r.kind === 'start' ? { actions: [] } : 'silence');
     t.startCall();
     await until(() => t.pci.requests.length === 1);
@@ -506,7 +506,7 @@ describe('ConversationService con pci (contrato §5)', () => {
 
   it('C65 (cambia C49): si pci contesta enseguida y el LLM tarda, también hay aviso, y nunca encima de la respuesta', async () => {
     // El caso de la prueba en vivo: pci contesta en ms (delegate) y el LLM tarda más que el plazo.
-    const t = build({ VOICEBOT_FILLER_AFTER_MS: '30', VOICEBOT_TURN_TIMEOUT_MS: '2000', TEST_LLM_MS: '80', TEST_PLAY_MS: '20' });
+    const t = build({ GLOBALVOICE_FILLER_AFTER_MS: '30', GLOBALVOICE_TURN_TIMEOUT_MS: '2000', TEST_LLM_MS: '80', TEST_PLAY_MS: '20' });
     t.pci.script = (r) => (r.kind === 'start' ? { actions: [] } : { actions: [{ type: 'say', mode: 'delegate', systemPrompt: 'x' }] });
     t.startCall();
     await until(() => t.pci.requests.length === 1);
@@ -520,7 +520,7 @@ describe('ConversationService con pci (contrato §5)', () => {
   });
 
   it('si pci tarda, el relleno suena y la respuesta arranca después, con una pausa: nunca a la vez', async () => {
-    const t = build({ VOICEBOT_FILLER_AFTER_MS: '30', VOICEBOT_TURN_TIMEOUT_MS: '2000', TEST_PLAY_MS: '80' });
+    const t = build({ GLOBALVOICE_FILLER_AFTER_MS: '30', GLOBALVOICE_TURN_TIMEOUT_MS: '2000', TEST_PLAY_MS: '80' });
     t.pci.script = (r) => (r.kind === 'start' ? { actions: [] } : 'silence');
     t.startCall();
     await until(() => t.pci.requests.length === 1);
@@ -571,7 +571,7 @@ describe('ConversationService con pci (contrato §5)', () => {
   });
 
   it('el relleno no arranca si la respuesta ya tiene audio cuando vence el plazo', async () => {
-    const t = build({ VOICEBOT_FILLER_AFTER_MS: '40', VOICEBOT_TURN_TIMEOUT_MS: '2000', TEST_PLAY_MS: '100' });
+    const t = build({ GLOBALVOICE_FILLER_AFTER_MS: '40', GLOBALVOICE_TURN_TIMEOUT_MS: '2000', TEST_PLAY_MS: '100' });
     t.pci.script = (r) => (r.kind === 'start' ? { actions: [] } : { actions: [say('Enseguida.')] });
     t.startCall();
     await until(() => t.pci.requests.length === 1);
@@ -601,7 +601,7 @@ describe('ConversationService con pci (contrato §5)', () => {
   });
 
   it('C58: con ruido sostenido, agotadas las retomas, aviso entero; previous = lo oído (interrupted) y lo dicho va después', async () => {
-    const t = build({ VOICEBOT_MAX_RESUMES: '1', VOICEBOT_TRANSCRIPT_WAIT_MS: '30', VOICEBOT_RESUME_REWIND_MS: '0', VOICEBOT_NOISE_TEXT: 'Hay mucho ruido.' });
+    const t = build({ GLOBALVOICE_MAX_RESUMES: '1', GLOBALVOICE_TRANSCRIPT_WAIT_MS: '30', GLOBALVOICE_RESUME_REWIND_MS: '0', GLOBALVOICE_NOISE_TEXT: 'Hay mucho ruido.' });
     t.pci.script = (r) => (r.kind === 'start' ? { actions: [say('Bienvenido a la mesa de ayuda.')] } : { actions: [say('Dale.')] });
     t.hold();
     t.startCall();
@@ -660,12 +660,12 @@ describe('ConversationService con pci (contrato §5)', () => {
 
   describe('avisos durante esperas largas (C65)', () => {
     const notices = {
-      VOICEBOT_FILLER_AFTER_MS: '20',
-      VOICEBOT_WAIT_INTERVAL_MS: '30',
-      VOICEBOT_TURN_TIMEOUT_MS: '2000',
-      VOICEBOT_WAIT_TEXTS: 'Sigo acá.\nDame un segundito.\nYa casi lo tengo.',
-      VOICEBOT_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.\nBusco la información.',
-      VOICEBOT_WAIT_TEXTS_TICKET: 'Estoy cargando el pedido.',
+      GLOBALVOICE_FILLER_AFTER_MS: '20',
+      GLOBALVOICE_WAIT_INTERVAL_MS: '30',
+      GLOBALVOICE_TURN_TIMEOUT_MS: '2000',
+      GLOBALVOICE_WAIT_TEXTS: 'Sigo acá.\nDame un segundito.\nYa casi lo tengo.',
+      GLOBALVOICE_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.\nBusco la información.',
+      GLOBALVOICE_WAIT_TEXTS_TICKET: 'Estoy cargando el pedido.',
     };
     const waitingCall = async (env: Record<string, string> = {}) => {
       const t = build({ ...notices, ...env });
@@ -683,7 +683,7 @@ describe('ConversationService con pci (contrato §5)', () => {
       expect(t.pci.requests.every((r) => r.progress === true)).toBe(true);
     });
 
-    it('varios avisos, distintos, cada VOICEBOT_WAIT_INTERVAL_MS desde que terminó el anterior, hasta VOICEBOT_WAIT_MAX', async () => {
+    it('varios avisos, distintos, cada GLOBALVOICE_WAIT_INTERVAL_MS desde que terminó el anterior, hasta GLOBALVOICE_WAIT_MAX', async () => {
       const t = await waitingCall();
       await until(() => t.spoken.length === 3);
       await tick(150); // no hay un cuarto
@@ -698,7 +698,7 @@ describe('ConversationService con pci (contrato §5)', () => {
     });
 
     it('con un progress, los avisos son de su motivo; {label} con el nombre para voz de la fuente', async () => {
-      const t = await waitingCall({ VOICEBOT_FILLER_AFTER_MS: '40', VOICEBOT_WAIT_MAX: '2', VOICEBOT_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.' });
+      const t = await waitingCall({ GLOBALVOICE_FILLER_AFTER_MS: '40', GLOBALVOICE_WAIT_MAX: '2', GLOBALVOICE_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.' });
       t.pci.progress(0, { reason: 'source', label: 'el servicio del clima', expectedMs: 500 });
       await until(() => t.spoken.length === 2);
       expect(t.spoken[0]).toBe('Estoy consultando el servicio del clima.');
@@ -706,19 +706,19 @@ describe('ConversationService con pci (contrato §5)', () => {
     });
 
     it('un progress sin nombre para voz usa los textos de su motivo sin {label}; un motivo sin lista, los genéricos', async () => {
-      const t = await waitingCall({ VOICEBOT_FILLER_AFTER_MS: '40', VOICEBOT_WAIT_MAX: '1' });
+      const t = await waitingCall({ GLOBALVOICE_FILLER_AFTER_MS: '40', GLOBALVOICE_WAIT_MAX: '1' });
       t.pci.progress(0, { reason: 'source' });
       await until(() => t.spoken.length === 1);
       expect(t.spoken).toEqual(['Busco la información.']);
 
-      const u = await waitingCall({ VOICEBOT_FILLER_AFTER_MS: '40', VOICEBOT_WAIT_MAX: '1' });
+      const u = await waitingCall({ GLOBALVOICE_FILLER_AFTER_MS: '40', GLOBALVOICE_WAIT_MAX: '1' });
       u.pci.progress(0, { reason: 'webhook' });
       await until(() => u.spoken.length === 1);
       expect(['Sigo acá.', 'Dame un segundito.', 'Ya casi lo tengo.']).toContain(u.spoken[0]);
     });
 
     it('cada progress estira el límite a ahora + expectedMs + 1 s: pci responde después del timeout normal y se dice', async () => {
-      const t = await waitingCall({ VOICEBOT_TURN_TIMEOUT_MS: '100', VOICEBOT_WAIT_MAX: '0' });
+      const t = await waitingCall({ GLOBALVOICE_TURN_TIMEOUT_MS: '100', GLOBALVOICE_WAIT_MAX: '0' });
       t.pci.progress(0, { reason: 'ticket', expectedMs: 200 });
       await tick(250); // pasó el timeout normal (100)
       t.pci.answer(0, { actions: [say('Listo, quedó cargado.')] });
@@ -727,8 +727,8 @@ describe('ConversationService con pci (contrato §5)', () => {
       expect(t.control.hangup).not.toHaveBeenCalled();
     });
 
-    it('nunca más allá de VOICEBOT_TURN_TIMEOUT_MAX_MS desde que se mandó el turno', async () => {
-      const t = await waitingCall({ VOICEBOT_TURN_TIMEOUT_MS: '100', VOICEBOT_TURN_TIMEOUT_MAX_MS: '200', VOICEBOT_WAIT_MAX: '0' });
+    it('nunca más allá de GLOBALVOICE_TURN_TIMEOUT_MAX_MS desde que se mandó el turno', async () => {
+      const t = await waitingCall({ GLOBALVOICE_TURN_TIMEOUT_MS: '100', GLOBALVOICE_TURN_TIMEOUT_MAX_MS: '200', GLOBALVOICE_WAIT_MAX: '0' });
       const sentAt = Date.now();
       t.pci.progress(0, { reason: 'webhook', expectedMs: 10000 });
       await until(() => t.spoken.length === 1, 1500);
@@ -737,14 +737,14 @@ describe('ConversationService con pci (contrato §5)', () => {
     });
 
     it('un progress de otro turno no estira nada', async () => {
-      const t = await waitingCall({ VOICEBOT_TURN_TIMEOUT_MS: '100', VOICEBOT_WAIT_MAX: '0' });
+      const t = await waitingCall({ GLOBALVOICE_TURN_TIMEOUT_MS: '100', GLOBALVOICE_WAIT_MAX: '0' });
       t.pci.progress(0, { reason: 'ticket', expectedMs: 5000, turnId: 'otro' });
       await until(() => t.spoken.length === 1, 1000);
       expect(t.spoken).toEqual(['No te entendí.']);
     });
 
     it('un progress que llega después del timeout no se toma como respuesta', async () => {
-      const t = await waitingCall({ VOICEBOT_TURN_TIMEOUT_MS: '60', VOICEBOT_WAIT_MAX: '0' });
+      const t = await waitingCall({ GLOBALVOICE_TURN_TIMEOUT_MS: '60', GLOBALVOICE_WAIT_MAX: '0' });
       await until(() => t.spoken.length === 1);
       t.pci.progress(0, { reason: 'source', expectedMs: 1000 });
       await tick(50);
@@ -753,7 +753,7 @@ describe('ConversationService con pci (contrato §5)', () => {
     });
 
     it('un aviso cortado por la señal del VAD no se retoma; si era ruido, sigue el próximo aviso', async () => {
-      const t = await waitingCall({ VOICEBOT_TRANSCRIPT_WAIT_MS: '20', VOICEBOT_WAIT_MAX: '2', VOICEBOT_WAIT_INTERVAL_MS: '60' });
+      const t = await waitingCall({ GLOBALVOICE_TRANSCRIPT_WAIT_MS: '20', GLOBALVOICE_WAIT_MAX: '2', GLOBALVOICE_WAIT_INTERVAL_MS: '60' });
       t.hold();
       await until(() => t.plays.length === 1); // el primer aviso está sonando
       t.service.speechSignal(route, 'speech_started');
@@ -766,8 +766,8 @@ describe('ConversationService con pci (contrato §5)', () => {
       expect(t.gatewayInterrupted).not.toHaveBeenCalled();
     });
 
-    it('sin VOICEBOT_WAIT_TEXTS se usa VOICEBOT_FILLER_TEXT', async () => {
-      const t = await waitingCall({ VOICEBOT_WAIT_TEXTS: '', VOICEBOT_WAIT_MAX: '1' });
+    it('sin GLOBALVOICE_WAIT_TEXTS se usa GLOBALVOICE_FILLER_TEXT', async () => {
+      const t = await waitingCall({ GLOBALVOICE_WAIT_TEXTS: '', GLOBALVOICE_WAIT_MAX: '1' });
       await until(() => t.spoken.length === 1);
       expect(t.spoken).toEqual(['Un momento…']);
     });
@@ -819,7 +819,7 @@ describe('ConversationService con pci (contrato §5)', () => {
     });
 
     it('mientras el usuario habla queda en pausa; si era ruido (sin texto), arranca entera tras esperar la transcripción', async () => {
-      const t = build({ VOICEBOT_TRANSCRIPT_WAIT_MS: '50' });
+      const t = build({ GLOBALVOICE_TRANSCRIPT_WAIT_MS: '50' });
       t.pci.script = (r) => (r.kind === 'start' ? ask(60) : { actions: [say('Chau.'), { type: 'hangup' }], committed: true });
       t.startCall();
       await until(() => t.spoken.length === 1);
@@ -894,8 +894,8 @@ describe('ConversationService con pci (contrato §5)', () => {
       expect(t.spoken).toEqual(['Para soporte marcá 1, para ventas 2.', 'Te paso con soporte.']);
     });
 
-    it('corta aunque VOICEBOT_BARGE_IN_MIN_WORDS no deje cortar a una palabra suelta', async () => {
-      const t = build({ VOICEBOT_BARGE_IN_MIN_WORDS: '3' });
+    it('corta aunque GLOBALVOICE_BARGE_IN_MIN_WORDS no deje cortar a una palabra suelta', async () => {
+      const t = build({ GLOBALVOICE_BARGE_IN_MIN_WORDS: '3' });
       t.pci.script = (r) => (r.kind === 'start' ? { actions: [say('Bienvenido.')] } : { actions: [say('Dale.')] });
       t.hold();
       t.startCall();

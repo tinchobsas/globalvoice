@@ -5,7 +5,7 @@ import { BotVoiceService, PlayOptions } from './bot-voice.service';
 import { VoiceLlmService, stripThinking } from './voice-llm.service';
 import { TtsService } from './tts.service';
 import { GreetingService } from './greeting.service';
-import { VoiceTurnClient } from './pci/voice-turn.client';
+import { VoiceTurnClient } from './globalbot/voice-turn.client';
 
 /** Lo que devuelve el `speak` falso: cuánto del audio sonó, en proporción. */
 interface SpeakResult {
@@ -93,7 +93,7 @@ function build(env: Record<string, string> = {}) {
     llm as unknown as VoiceLlmService,
     tts as unknown as TtsService,
     voice as unknown as BotVoiceService,
-    // Modo local (sin PCI_URL): el canal de voz con pci no se usa; ver conversation.pci.spec.ts.
+    // Modo local (sin GLOBALBOT_URL): el canal de voz con pci no se usa; ver conversation.globalbot.spec.ts.
     { onLate: jest.fn() } as unknown as VoiceTurnClient,
     { literal } as unknown as GreetingService,
   );
@@ -137,7 +137,7 @@ describe('ConversationService', () => {
   });
 
   it('escucha en un room y habla en otro, sin descartar por eco', async () => {
-    const { service, complete, speak, emitReply, finishSpeaking } = build({ VOICEBOT_BARGE_IN: 'false' });
+    const { service, complete, speak, emitReply, finishSpeaking } = build({ GLOBALVOICE_BARGE_IN: 'false' });
 
     service.enqueue(split, event('hola'));
     await flush();
@@ -154,7 +154,7 @@ describe('ConversationService', () => {
   });
 
   it('lleva el historial por room y respeta el tope de turnos', async () => {
-    const { service, complete, speak } = build({ VOICEBOT_HISTORY_TURNS: '1' });
+    const { service, complete, speak } = build({ GLOBALVOICE_HISTORY_TURNS: '1' });
     speak.mockImplementation(async () => ({ interrupted: false, playedRatio: 1 }));
 
     for (const text of ['uno', 'dos', 'tres']) {
@@ -175,7 +175,7 @@ describe('ConversationService', () => {
   });
 
   it('junta en un solo turno lo que llegó mientras el bot estaba ocupado', async () => {
-    const { service, complete, finishSpeaking } = build({ VOICEBOT_BARGE_IN: 'false' });
+    const { service, complete, finishSpeaking } = build({ GLOBALVOICE_BARGE_IN: 'false' });
     const settled: string[] = [];
 
     service.enqueue(split, event('hola'), () => settled.push('hola'));
@@ -199,10 +199,10 @@ describe('ConversationService', () => {
     expect(settled).toEqual(['hola', 'a', 'b']);
   });
 
-  it('con VOICEBOT_TURN_DEBOUNCE_MS espera la pausa y junta una frase cortada', async () => {
+  it('con GLOBALVOICE_TURN_DEBOUNCE_MS espera la pausa y junta una frase cortada', async () => {
     jest.useFakeTimers();
     try {
-      const { service, complete, speak } = build({ VOICEBOT_TURN_DEBOUNCE_MS: '800' });
+      const { service, complete, speak } = build({ GLOBALVOICE_TURN_DEBOUNCE_MS: '800' });
       speak.mockImplementation(async () => ({ interrupted: false, playedRatio: 1 }));
 
       service.enqueue(split, event('y me está faltando un poco de'));
@@ -318,7 +318,7 @@ describe('ConversationService: interrupción (barge-in)', () => {
   });
 
   it('una tecla (C57, modo local) entra como el dígito en texto y calla al bot aunque sea una sola palabra', async () => {
-    const { service, complete, speak, emitInterrupted, finishSpeaking } = build({ VOICEBOT_BARGE_IN_MIN_WORDS: '2' });
+    const { service, complete, speak, emitInterrupted, finishSpeaking } = build({ GLOBALVOICE_BARGE_IN_MIN_WORDS: '2' });
     complete.mockResolvedValueOnce('uno dos tres cuatro');
 
     service.enqueue(split, event('contame algo'));
@@ -374,8 +374,8 @@ describe('ConversationService: interrupción (barge-in)', () => {
     );
   });
 
-  it('un "ajá" no lo corta (VOICEBOT_BARGE_IN_MIN_WORDS=2), ni nada con VOICEBOT_BARGE_IN=false', async () => {
-    for (const env of [{}, { VOICEBOT_BARGE_IN: 'false' }] as Record<string, string>[]) {
+  it('un "ajá" no lo corta (GLOBALVOICE_BARGE_IN_MIN_WORDS=2), ni nada con GLOBALVOICE_BARGE_IN=false', async () => {
+    for (const env of [{}, { GLOBALVOICE_BARGE_IN: 'false' }] as Record<string, string>[]) {
       const { service, emitInterrupted, finishSpeaking } = build(env);
       service.enqueue(split, event('contame algo'));
       await flush();
@@ -400,8 +400,8 @@ describe('ConversationService: señales de voz del VAD', () => {
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it('si el usuario sigue hablando VOICEBOT_BARGE_IN_SPEECH_MS, el bot se calla sin esperar la transcripción', async () => {
-    const { service, speak, emitInterrupted, finishSpeaking } = build({ VOICEBOT_BARGE_IN_SPEECH_MS: '40' });
+  it('si el usuario sigue hablando GLOBALVOICE_BARGE_IN_SPEECH_MS, el bot se calla sin esperar la transcripción', async () => {
+    const { service, speak, emitInterrupted, finishSpeaking } = build({ GLOBALVOICE_BARGE_IN_SPEECH_MS: '40' });
     /** Cómo terminó el audio del bot, o 'sonando' si sigue. */
     const outcome = () => Promise.race([speak.mock.results[0].value as Promise<SpeakResult>, sleep(5).then(() => 'sonando')]);
 
@@ -426,9 +426,9 @@ describe('ConversationService: señales de voz del VAD', () => {
 
   describe('retomar tras un corte por ruido', () => {
     const env = {
-      VOICEBOT_BARGE_IN_SPEECH_MS: '20',
-      VOICEBOT_TRANSCRIPT_WAIT_MS: '30',
-      VOICEBOT_RESUME_REWIND_MS: '0',
+      GLOBALVOICE_BARGE_IN_SPEECH_MS: '20',
+      GLOBALVOICE_TRANSCRIPT_WAIT_MS: '30',
+      GLOBALVOICE_RESUME_REWIND_MS: '0',
     };
 
     /** El bot arranca a contestar y una señal de voz sostenida lo calla a la mitad. */
@@ -490,7 +490,7 @@ describe('ConversationService: señales de voz del VAD', () => {
     });
 
     it('C58: agotadas las retomas, si otra vez era ruido dice el aviso entero (nada lo corta) y lo nuevo va después', async () => {
-      const { service, complete, speak, literal, finishSpeaking } = await cutBySignal({ VOICEBOT_MAX_RESUMES: '1', VOICEBOT_NOISE_TEXT: 'Hay mucho ruido.' });
+      const { service, complete, speak, literal, finishSpeaking } = await cutBySignal({ GLOBALVOICE_MAX_RESUMES: '1', GLOBALVOICE_NOISE_TEXT: 'Hay mucho ruido.' });
       service.speechSignal(split, 'speech_ended');
       await sleep(60);
       expect(speak).toHaveBeenCalledTimes(2); // la única retoma
@@ -521,8 +521,8 @@ describe('ConversationService: señales de voz del VAD', () => {
       expect(messages.some((m) => m.content.includes('ruido'))).toBe(false); // el aviso no va al historial
     });
 
-    it('respeta VOICEBOT_MAX_RESUMES', async () => {
-      const { service, speak, emitInterrupted } = await cutBySignal({ VOICEBOT_MAX_RESUMES: '0' });
+    it('respeta GLOBALVOICE_MAX_RESUMES', async () => {
+      const { service, speak, emitInterrupted } = await cutBySignal({ GLOBALVOICE_MAX_RESUMES: '0' });
 
       service.speechSignal(split, 'speech_ended');
       await sleep(60);
@@ -549,7 +549,7 @@ describe('ConversationService: señales de voz del VAD', () => {
   });
 
   it('un ruido corto (speech_ended antes del umbral) no corta al bot', async () => {
-    const { service, emitInterrupted, speak, finishSpeaking } = build({ VOICEBOT_BARGE_IN_SPEECH_MS: '40' });
+    const { service, emitInterrupted, speak, finishSpeaking } = build({ GLOBALVOICE_BARGE_IN_SPEECH_MS: '40' });
 
     service.enqueue(split, event('contame algo'));
     await flush();
@@ -592,7 +592,7 @@ describe('ConversationService: señales de voz del VAD', () => {
   });
 
   it('si era ruido (no llega transcripción) dice la respuesta que ya tenía', async () => {
-    const { service, complete, speak, emitReply, finishSpeaking } = build({ VOICEBOT_TRANSCRIPT_WAIT_MS: '30' });
+    const { service, complete, speak, emitReply, finishSpeaking } = build({ GLOBALVOICE_TRANSCRIPT_WAIT_MS: '30' });
     const answer = deferLlm(complete);
 
     service.enqueue(split, event('hola'));
@@ -652,7 +652,7 @@ describe('ConversationService: señales de voz del VAD', () => {
     });
 
     it('si el texto de una frase no llega (ruido descartado), la espera vence igual', async () => {
-      const { service, complete, finishSpeaking } = build({ VOICEBOT_TRANSCRIPT_WAIT_MS: '30' });
+      const { service, complete, finishSpeaking } = build({ GLOBALVOICE_TRANSCRIPT_WAIT_MS: '30' });
 
       service.speechSignal(split, 'speech_started');
       service.speechSignal(split, 'speech_ended'); // A
@@ -701,7 +701,7 @@ describe('ConversationService: saludo inicial', () => {
   });
 
   it('saluda en el room de habla, lo deja en el historial y después responde lo dicho mientras tanto', async () => {
-    const { service, complete, speak, emitReply, finishSpeaking } = build({ VOICEBOT_BARGE_IN: 'false' });
+    const { service, complete, speak, emitReply, finishSpeaking } = build({ GLOBALVOICE_BARGE_IN: 'false' });
 
     expect(service.greet(split, greeting)).toBe(true);
     await flush();
@@ -742,7 +742,7 @@ describe('ConversationService: saludo inicial', () => {
 
 describe('ConversationService: fin de la charla (colgaron)', () => {
   it('corta al bot, avisa lo pendiente, no rehace el turno y la próxima charla arranca de cero', async () => {
-    const { service, complete, speak } = build({ VOICEBOT_BARGE_IN: 'false' });
+    const { service, complete, speak } = build({ GLOBALVOICE_BARGE_IN: 'false' });
     const settled = jest.fn();
 
     service.enqueue(same, event('hola'), settled);

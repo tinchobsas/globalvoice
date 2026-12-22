@@ -7,7 +7,7 @@ import { BotVoiceService } from './bot-voice.service';
 import { ConversationService } from './conversation.service';
 import { GreetingService } from './greeting.service';
 import { IncomingCallsService, RelayOutput, STT_AGENT_NAME } from './incoming-calls.service';
-import { VoiceTurnClient } from './pci/voice-turn.client';
+import { VoiceTurnClient } from './globalbot/voice-turn.client';
 import { SipService } from '../sip/sip.service';
 
 /** Room falso de rtc-node: connect/disconnect, participantes y eventos. */
@@ -37,7 +37,7 @@ const waitFor = async (condition: () => boolean) => {
 
 function build(env: Record<string, string> = {}) {
   const values: Record<string, string> = {
-    VOICEBOT_ENABLED: 'true',
+    GLOBALVOICE_ENABLED: 'true',
     SIP_INBOUND_ENABLED: 'true',
     SIP_INBOUND_NUMBERS: '201, 202',
     SIP_INBOUND_GREET_DELAY_MS: '500',
@@ -183,7 +183,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
   });
 
   it('un interno deshabilitado en pci también se corta sin atender', async () => {
-    const t = build({ PCI_URL: 'http://pci' });
+    const t = build({ GLOBALBOT_URL: 'http://pci' });
     t.config.apply({
       version: 1,
       settings: { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's' },
@@ -371,24 +371,24 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
     });
 
     it('el tope se lee en caliente: bajarlo a 1 aplica a la siguiente, subirlo vuelve a dejar entrar', async () => {
-      const t = build({ PCI_URL: 'http://pci', SIP_INBOUND_GREET_DELAY_MS: '10' });
-      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', SIP_INBOUND_GREET_DELAY_MS: '10', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
+      const t = build({ GLOBALBOT_URL: 'http://pci', SIP_INBOUND_GREET_DELAY_MS: '10' });
+      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', SIP_INBOUND_GREET_DELAY_MS: '10', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
       const extensions = ['201', '202'].map((number) => ({ id: number, number, name: number, tenantId: 't', flowId: null, enabled: true }));
-      t.config.apply({ version: 1, settings: { ...settings, VOICEBOT_MAX_CALLS: '1' }, extensions });
+      t.config.apply({ version: 1, settings: { ...settings, GLOBALVOICE_MAX_CALLS: '1' }, extensions });
       await t.ring({ 'int-201_a': caller('201') });
       await t.ring({ 'int-202_b': caller('202') });
       await waitFor(() => t.livekit.rooms.deleteRoom.mock.calls.length >= 1);
       expect(t.active.sipCount).toBe(1);
       expect(t.voice.play).toHaveBeenCalledWith('int-202_b', expect.anything(), expect.anything());
 
-      t.config.apply({ version: 2, settings: { ...settings, VOICEBOT_MAX_CALLS: '2' }, extensions });
+      t.config.apply({ version: 2, settings: { ...settings, GLOBALVOICE_MAX_CALLS: '2' }, extensions });
       await t.ring({ 'int-202_c': caller('202') });
       expect(t.active.sipCount).toBe(2);
       expect(t.voice.play).toHaveBeenCalledTimes(1);
     });
 
     it('una llamada que recibe el ocupado no ocupa lugar: al cortar una atendida, la siguiente entra', async () => {
-      const t = build({ VOICEBOT_MAX_CALLS: '1', SIP_INBOUND_GREET_DELAY_MS: '10' });
+      const t = build({ GLOBALVOICE_MAX_CALLS: '1', SIP_INBOUND_GREET_DELAY_MS: '10' });
       const first = caller('201');
       await t.ring({ 'int-201_a': first });
       await t.ring({ 'int-202_b': caller('202') });
@@ -401,8 +401,8 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       expect(t.active.sipCount).toBe(1);
     });
 
-    it('un VOICEBOT_MAX_CALLS inválido vale 3', async () => {
-      const t = build({ VOICEBOT_MAX_CALLS: 'cero', SIP_INBOUND_GREET_DELAY_MS: '10' });
+    it('un GLOBALVOICE_MAX_CALLS inválido vale 3', async () => {
+      const t = build({ GLOBALVOICE_MAX_CALLS: 'cero', SIP_INBOUND_GREET_DELAY_MS: '10' });
       await t.ring(four());
       expect(t.active.sipCount).toBe(3);
       expect(t.voice.play).not.toHaveBeenCalled();
@@ -411,8 +411,8 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
 
   describe('con pci: canal de voz (contrato §5, H3)', () => {
     const pciBuild = (env: Record<string, string> = {}, extraSettings: Record<string, string> = {}) => {
-      const t = build({ PCI_URL: 'http://pci', SIP_INBOUND_GREET_DELAY_MS: '10', ...env });
-      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', SIP_INBOUND_GREET_DELAY_MS: '10', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v', ...extraSettings };
+      const t = build({ GLOBALBOT_URL: 'http://pci', SIP_INBOUND_GREET_DELAY_MS: '10', ...env });
+      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', SIP_INBOUND_GREET_DELAY_MS: '10', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v', ...extraSettings };
       const extensions = ['201', '202'].map((number) => ({ id: number, number, name: number, tenantId: 't', flowId: null, enabled: true }));
       t.config.apply({ version: 1, settings, extensions });
       return t;
@@ -457,7 +457,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       };
 
       it('entra sonando (ringing): espera active y después el margen', async () => {
-        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '5000', VOICEBOT_ANSWER_MARGIN_MS: '40' });
+        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '5000', GLOBALVOICE_ANSWER_MARGIN_MS: '40' });
         const participant = withStatus('ringing');
         await t.ring({ 'int-201_a': participant });
         const state = await answeredAfter(t);
@@ -472,7 +472,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       });
 
       it('si ya entra atendido (active), solo el margen', async () => {
-        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '5000', VOICEBOT_ANSWER_MARGIN_MS: '40' });
+        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '5000', GLOBALVOICE_ANSWER_MARGIN_MS: '40' });
         const before = Date.now();
         await t.ring({ 'int-201_a': withStatus('active') });
         const state = await answeredAfter(t);
@@ -482,7 +482,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       });
 
       it('si active nunca llega, habla igual al tope SIP_INBOUND_GREET_DELAY_MS', async () => {
-        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '150', VOICEBOT_ANSWER_MARGIN_MS: '40' });
+        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '150', GLOBALVOICE_ANSWER_MARGIN_MS: '40' });
         const before = Date.now();
         await t.ring({ 'int-201_a': withStatus('ringing') });
         const state = await answeredAfter(t);
@@ -491,7 +491,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       });
 
       it('el cambio de atributos de otro participante no cuenta', async () => {
-        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '5000', VOICEBOT_ANSWER_MARGIN_MS: '10' });
+        const t = pciBuild({}, { SIP_INBOUND_GREET_DELAY_MS: '5000', GLOBALVOICE_ANSWER_MARGIN_MS: '10' });
         await t.ring({ 'int-201_a': withStatus('ringing') });
         const state = await answeredAfter(t);
         t.rooms.get('int-201_a')?.emit(RoomEvent.ParticipantAttributesChanged, { 'sip.callStatus': 'active' }, { identity: 'otro' });
@@ -562,7 +562,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       };
 
       it('atiende: llama por el trunk de /calls, salen bot y relay, el room queda y va call.ended transfer', async () => {
-        const { t, participant, room } = await setup({ VOICEBOT_TRANSFER_RING_MS: '20000' });
+        const { t, participant, room } = await setup({ GLOBALVOICE_TRANSFER_RING_MS: '20000' });
         t.sip.bridge.mockImplementationOnce(async (_to, _room, identity) => {
           const leg = { ...bridgeLeg(), identity } as unknown as RemoteParticipant;
           room.remoteParticipants.set(identity, leg);
@@ -579,7 +579,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
         expect(t.livekit.rooms.deleteRoom).not.toHaveBeenCalledWith('int-201_a');
         expect(room.disconnect).not.toHaveBeenCalled();
         expect(t.active.sipCount).toBe(0);
-        expect(t.service.activeCount).toBe(0); // no cuenta para VOICEBOT_MAX_CALLS
+        expect(t.service.activeCount).toBe(0); // no cuenta para GLOBALVOICE_MAX_CALLS
 
         // El poll no lo reatiende; cuando corta una punta se borra el room.
         await t.service.poll();
@@ -653,7 +653,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       };
 
       it('no la reatiende: aviso de pci caído, corte y call.ended error, sin start, call.started, stt ni relay', async () => {
-        const t = pciBuild({ VOICEBOT_PCI_DOWN_TEXT: 'No podemos atenderte.' });
+        const t = pciBuild({ GLOBALVOICE_GLOBALBOT_DOWN_TEXT: 'No podemos atenderte.' });
         await ringRoom(t, 'int-201_viejo', 60_000);
         await waitFor(() => t.livekit.rooms.deleteRoom.mock.calls.some(([room]) => room === 'int-201_viejo'));
 
@@ -737,7 +737,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
       });
 
       it('una saliente que se está discando ocupa lugar del tope: la entrante oye el ocupado', async () => {
-        const t = pciBuild({}, { VOICEBOT_MAX_CALLS: '1' });
+        const t = pciBuild({}, { GLOBALVOICE_MAX_CALLS: '1' });
         expect(t.service.reserveOutbound('out-a')).toBe(true);
         expect(t.service.reserveOutbound('out-b')).toBe(false);
 
@@ -752,7 +752,7 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
 
     it('una llamada que recibe el ocupado no se reporta a pci (ni start ni call.ended)', async () => {
       const t = pciBuild();
-      t.config.apply({ version: 2, settings: { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', SIP_INBOUND_GREET_DELAY_MS: '10', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v', VOICEBOT_MAX_CALLS: '1' }, extensions: ['201', '202'].map((number) => ({ id: number, number, name: number, tenantId: 't', flowId: null, enabled: true })) });
+      t.config.apply({ version: 2, settings: { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', SIP_INBOUND_GREET_DELAY_MS: '10', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v', GLOBALVOICE_MAX_CALLS: '1' }, extensions: ['201', '202'].map((number) => ({ id: number, number, name: number, tenantId: 't', flowId: null, enabled: true })) });
       await t.ring({ 'int-201_a': caller('201') });
       await t.ring({ 'int-202_b': caller('202') });
       await waitFor(() => t.livekit.rooms.deleteRoom.mock.calls.some(([room]) => room === 'int-202_b'));
@@ -762,8 +762,8 @@ describe('IncomingCallsService (N llamadas, contrato §3.5 y §4)', () => {
   });
 
   it('una clave `reconecta` (o apagar) corta todas las llamadas', async () => {
-    const { service, ring, config, active, voice } = build({ PCI_URL: 'http://pci' });
-    const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
+    const { service, ring, config, active, voice } = build({ GLOBALBOT_URL: 'http://pci' });
+    const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', SIP_INBOUND_ENABLED: 'true', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
     const extensions = ['201', '202'].map((number) => ({ id: number, number, name: number, tenantId: 't', flowId: null, enabled: true }));
     config.apply({ version: 1, settings, extensions });
     service.onModuleInit();

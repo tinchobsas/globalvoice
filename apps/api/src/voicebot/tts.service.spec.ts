@@ -55,7 +55,7 @@ describe('TTS con Piper (C66)', () => {
   });
 
   function build(env: Record<string, string>) {
-    const config = fakeConfig({ VOICEBOT_TTS_PROVIDER: 'piper', PIPER_URL: url, CALL_AUDIO_SAMPLE_RATE: '16000', ...env });
+    const config = fakeConfig({ GLOBALVOICE_TTS_PROVIDER: 'piper', PIPER_URL: url, CALL_AUDIO_SAMPLE_RATE: '16000', ...env });
     const minimax = { streamSampleRate: 16000, stream: minimaxStream, synthesize: jest.fn() } as unknown as MinimaxTtsService;
     return new TtsService(config, minimax, new PiperTtsService(config), new ElevenLabsTtsService(config));
   }
@@ -94,13 +94,13 @@ describe('TTS con Piper (C66)', () => {
   it('health: piperUp contesta según el servidor, null con MiniMax', async () => {
     expect(await build({}).piperUp()).toBe(true);
     expect(await build({ PIPER_URL: 'http://127.0.0.1:1' }).piperUp()).toBe(false);
-    expect(await build({ VOICEBOT_TTS_PROVIDER: 'minimax' }).piperUp()).toBeNull();
+    expect(await build({ GLOBALVOICE_TTS_PROVIDER: 'minimax' }).piperUp()).toBeNull();
   });
 
   it('con minimax la clave de voz de los pregrabados queda igual que antes de C66', () => {
     const env = { MINIMAX_TTS_MODEL: 'speech-2.8-turbo', MINIMAX_TTS_VOICE_ID: 'v', MINIMAX_TTS_SPEED: '1.3', MINIMAX_TTS_LANGUAGE: 'Spanish' };
     expect(ttsVoiceKey(fakeConfig(env))).toBe('speech-2.8-turbo|v|1.3|Spanish');
-    expect(ttsVoiceKey(fakeConfig({ ...env, VOICEBOT_TTS_PROVIDER: 'piper' }))).toBe('piper|es_AR-daniela-high|1|0.8|1');
+    expect(ttsVoiceKey(fakeConfig({ ...env, GLOBALVOICE_TTS_PROVIDER: 'piper' }))).toBe('piper|es_AR-daniela-high|1|0.8|1');
   });
 });
 
@@ -118,18 +118,18 @@ describe('resample', () => {
 });
 
 describe('validación del TTS (C66)', () => {
-  const base = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', MINIMAX_API_KEY: 'm' };
+  const base = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', MINIMAX_API_KEY: 'm' };
   const check = (env: Record<string, string>) => invalidSettings((key) => ({ ...base, ...env } as Record<string, string>)[key]);
 
   it('minimax pide la voz; piper pide PIPER_URL y no la voz de MiniMax', () => {
     expect(check({})).toMatch(/MINIMAX_TTS_VOICE_ID/);
-    expect(check({ VOICEBOT_TTS_PROVIDER: 'piper' })).toMatch(/PIPER_URL/);
-    expect(check({ VOICEBOT_TTS_PROVIDER: 'piper', PIPER_URL: 'http://127.0.0.1:5000' })).toBeUndefined();
+    expect(check({ GLOBALVOICE_TTS_PROVIDER: 'piper' })).toMatch(/PIPER_URL/);
+    expect(check({ GLOBALVOICE_TTS_PROVIDER: 'piper', PIPER_URL: 'http://127.0.0.1:5000' })).toBeUndefined();
   });
 
   it('rechaza un proveedor desconocido y escalas fuera de rango; vacío usa el default', () => {
-    expect(check({ VOICEBOT_TTS_PROVIDER: 'otro' })).toMatch(/minimax, piper o elevenlabs/);
-    const piper = { VOICEBOT_TTS_PROVIDER: 'piper', PIPER_URL: 'http://127.0.0.1:5000' };
+    expect(check({ GLOBALVOICE_TTS_PROVIDER: 'otro' })).toMatch(/minimax, piper o elevenlabs/);
+    const piper = { GLOBALVOICE_TTS_PROVIDER: 'piper', PIPER_URL: 'http://127.0.0.1:5000' };
     expect(check({ ...piper, PIPER_LENGTH_SCALE: '3' })).toMatch(/PIPER_LENGTH_SCALE/);
     expect(check({ ...piper, PIPER_NOISE_SCALE: 'x' })).toMatch(/PIPER_NOISE_SCALE/);
     expect(check({ ...piper, PIPER_NOISE_W_SCALE: '' })).toBeUndefined();
@@ -186,7 +186,7 @@ describe('TTS con ElevenLabs (C74)', () => {
 
   function build(env: Record<string, string>) {
     const config = fakeConfig({
-      VOICEBOT_TTS_PROVIDER: 'elevenlabs',
+      GLOBALVOICE_TTS_PROVIDER: 'elevenlabs',
       ELEVENLABS_BASE_URL: url,
       ELEVENLABS_API_KEY: 'clave',
       ELEVENLABS_VOICE_ID: 'voz1',
@@ -239,25 +239,25 @@ describe('TTS con ElevenLabs (C74)', () => {
     expect(wav.readUInt32LE(24)).toBe(16000);
     expect(tts.fileExtension).toBe('wav');
     expect(await tts.piperUp()).toBeNull();
-    expect(ttsVoiceKey(fakeConfig({ VOICEBOT_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_VOICE_ID: 'voz1' }))).toBe(
+    expect(ttsVoiceKey(fakeConfig({ GLOBALVOICE_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_VOICE_ID: 'voz1' }))).toBe(
       'elevenlabs|eleven_flash_v2_5|voz1|es|||',
     );
   });
 });
 
 describe('validación del TTS con ElevenLabs (C74)', () => {
-  const base = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', MINIMAX_API_KEY: 'm' };
+  const base = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', MINIMAX_API_KEY: 'm' };
   const check = (env: Record<string, string>) => invalidSettings((key) => ({ ...base, ...env } as Record<string, string>)[key]);
 
   it('pide la key y la voz, y controla los rangos', () => {
-    expect(check({ VOICEBOT_TTS_PROVIDER: 'elevenlabs' })).toMatch(/ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID/);
-    const ok = { VOICEBOT_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_API_KEY: 'x', ELEVENLABS_VOICE_ID: 'v' };
+    expect(check({ GLOBALVOICE_TTS_PROVIDER: 'elevenlabs' })).toMatch(/ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID/);
+    const ok = { GLOBALVOICE_TTS_PROVIDER: 'elevenlabs', ELEVENLABS_API_KEY: 'x', ELEVENLABS_VOICE_ID: 'v' };
     expect(check(ok)).toBeUndefined();
     expect(check({ ...ok, ELEVENLABS_SPEED: '2' })).toMatch(/ELEVENLABS_SPEED/);
     expect(check({ ...ok, ELEVENLABS_STABILITY: '' })).toBeUndefined();
   });
 
   it('con otro proveedor, la key de ElevenLabs no hace falta', () => {
-    expect(check({ VOICEBOT_TTS_PROVIDER: 'piper', PIPER_URL: 'http://127.0.0.1:5000' })).toBeUndefined();
+    expect(check({ GLOBALVOICE_TTS_PROVIDER: 'piper', PIPER_URL: 'http://127.0.0.1:5000' })).toBeUndefined();
   });
 });

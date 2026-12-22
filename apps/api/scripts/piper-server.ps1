@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Levanta a mano el servidor HTTP de Piper (TTS local, C66) en este mismo host. Desde C68 no hace
-  falta: el voicebot lo levanta y lo baja solo según VOICEBOT_TTS_PROVIDER. Uno levantado con este
+  falta: el voicebot lo levanta y lo baja solo según GLOBALVOICE_TTS_PROVIDER. Uno levantado con este
   script, el voicebot lo usa pero no lo baja.
 
 .DESCRIPTION
@@ -10,7 +10,7 @@
   elegir con PIPER_VOICE sin reiniciar: el servidor la carga la primera vez que se la pide.
   Voces: es_AR-daniela-high (femenina, Argentina, ~114 MB, la de por defecto) y es_MX-ald-medium
   (masculina, México, ~63 MB; su ficha recomienda PIPER_NOISE_SCALE 0.5 y PIPER_NOISE_W_SCALE 0.333).
-  El voicebot lo usa con VOICEBOT_TTS_PROVIDER=piper y PIPER_URL=http://127.0.0.1:<Port>.
+  El voicebot lo usa con GLOBALVOICE_TTS_PROVIDER=piper y PIPER_URL=http://127.0.0.1:<Port>.
   Escucha solo en 127.0.0.1: no tiene autenticación y no tiene que salir del host.
 
 .EXAMPLE

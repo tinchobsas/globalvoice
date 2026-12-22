@@ -20,7 +20,7 @@ describe('VoiceLlmService: armado del system', () => {
   };
 
   it('delegate/guided: prompt de voz + lo de pci + el refuerzo de cómo hablar al final', async () => {
-    const llm = new VoiceLlmService(fakeConfig({ MINIMAX_API_KEY: 'k', VOICEBOT_SYSTEM_PROMPT: 'PROMPT DE VOZ' }));
+    const llm = new VoiceLlmService(fakeConfig({ MINIMAX_API_KEY: 'k', GLOBALVOICE_SYSTEM_PROMPT: 'PROMPT DE VOZ' }));
     await drain(llm.stream([{ role: 'user', content: 'hola' }], undefined, 'SYSTEM PROMPT DE PCI'));
 
     const system = bodies[0].system!;
@@ -30,7 +30,7 @@ describe('VoiceLlmService: armado del system', () => {
   });
 
   it('modo local (sin nada de pci): igual cierra con el refuerzo', async () => {
-    const llm = new VoiceLlmService(fakeConfig({ MINIMAX_API_KEY: 'k', VOICEBOT_SYSTEM_PROMPT: 'Sos Ana.' }));
+    const llm = new VoiceLlmService(fakeConfig({ MINIMAX_API_KEY: 'k', GLOBALVOICE_SYSTEM_PROMPT: 'Sos Ana.' }));
     await drain(llm.stream([{ role: 'user', content: 'hola' }]));
     expect(bodies[0].system).toBe(`Sos Ana.\n\n${CLOSING_RULE}`);
   });

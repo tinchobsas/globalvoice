@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import * as amqp from 'amqplib';
-import { CONTRACT_VERSION } from '../../config/pci-config.sync';
+import { CONTRACT_VERSION } from '../../config/globalbot-config.sync';
 import { VoicebotConfig } from '../../config/voicebot-config';
 
 /** Colas de pci (contrato §5.2 y §5.3): durables, las consume pci. */
-export const VOICE_EVENTS_QUEUE = 'voice.events';
-export const VOICE_TURN_QUEUE = 'voice.turn';
+export const VOICE_EVENTS_QUEUE = 'globalvoice.events';
+export const VOICE_TURN_QUEUE = 'globalvoice.turn';
 /** Comandos de pci al voicebot (contrato §6): durable, la consume el voicebot. */
-export const COMMANDS_QUEUE = 'voicebot.commands';
+export const COMMANDS_QUEUE = 'globalvoice.commands';
 const RECONNECT_DELAY_MS = 5000;
 
 /** Envoltorio de todo mensaje entre pci y el voicebot (§5.1): correlationId y replyTo van en el cuerpo. */
@@ -22,25 +22,25 @@ export interface BrokerMessage<T = Record<string, unknown>> {
 }
 
 export type ReplyHandler = (message: BrokerMessage) => void;
-/** Atiende un comando de `voicebot.commands`. El mensaje se confirma cuando termina. */
+/** Atiende un comando de `globalvoice.commands`. El mensaje se confirma cuando termina. */
 export type CommandHandler = (message: BrokerMessage) => Promise<void>;
 
 /**
- * Conexión del voicebot a PCI_RABBITMQ_URL para el canal de voz (contrato §5): publica en
- * `voice.events` y `voice.turn`, y recibe las respuestas en su cola propia
- * `voicebot.rpc.reply.<instanceId>` (exclusive: se borra al cerrar la conexión, C35).
+ * Conexión del voicebot a GLOBALBOT_RABBITMQ_URL para el canal de voz (contrato §5): publica en
+ * `globalvoice.events` y `globalvoice.turn`, y recibe las respuestas en su cola propia
+ * `globalvoice.rpc.reply.<instanceId>` (exclusive: se borra al cerrar la conexión, C35).
  *
  * Reglas de broker de pci (§1.1): ack/nack blindados, nunca colas anónimas ni `amq.*`. Se
  * reconecta sola. Sin broker, `publish` devuelve false y el que llama decide (un turno lo toma
  * como falla; `call.ended` se loguea y se pierde: no se reintenta).
  *
- * Solo con PCI_URL: en modo local no se conecta a nada.
+ * Solo con GLOBALBOT_URL: en modo local no se conecta a nada.
  */
 @Injectable()
-export class PciBrokerService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(PciBrokerService.name);
+export class GlobalbotBrokerService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(GlobalbotBrokerService.name);
   /** Al azar por proceso: dos voicebots (o un reinicio) nunca comparten la cola de respuestas. */
-  readonly replyQueue = `voicebot.rpc.reply.${hostname()}-${randomUUID().slice(0, 8)}`;
+  readonly replyQueue = `globalvoice.rpc.reply.${hostname()}-${randomUUID().slice(0, 8)}`;
   private connection?: amqp.ChannelModel;
   private channel?: amqp.Channel;
   private handler?: ReplyHandler;
@@ -51,9 +51,9 @@ export class PciBrokerService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly config: VoicebotConfig) {}
 
   onModuleInit(): void {
-    if (!this.config.pciMode) return;
-    if (!this.config.localValue('PCI_RABBITMQ_URL')) {
-      this.logger.error('Con PCI_URL hace falta PCI_RABBITMQ_URL: sin eso no hay turnos con pci y las llamadas se cortan');
+    if (!this.config.globalbotMode) return;
+    if (!this.config.localValue('GLOBALBOT_RABBITMQ_URL')) {
+      this.logger.error('Con GLOBALBOT_URL hace falta GLOBALBOT_RABBITMQ_URL: sin eso no hay turnos con pci y las llamadas se cortan');
       return;
     }
     void this.connectLoop();
@@ -68,19 +68,19 @@ export class PciBrokerService implements OnModuleInit, OnModuleDestroy {
     return Boolean(this.channel);
   }
 
-  /** Quien recibe las respuestas de `voice.turn` (VoiceTurnClient). */
+  /** Quien recibe las respuestas de `globalvoice.turn` (VoiceTurnClient). */
   onReply(handler: ReplyHandler): void {
     this.handler = handler;
   }
 
-  /** Quien atiende los comandos de `voicebot.commands` (CommandsService). */
+  /** Quien atiende los comandos de `globalvoice.commands` (CommandsService). */
   onCommand(handler: CommandHandler): void {
     this.commandHandler = handler;
   }
 
   /**
    * Responde un comando que vino con `replyTo` (RPC, contrato §6): mismo envoltorio que
-   * `voice.turn`, con el `correlationId` del pedido. Sin `replyTo` no se responde.
+   * `globalvoice.turn`, con el `correlationId` del pedido. Sin `replyTo` no se responde.
    */
   reply(request: BrokerMessage, data: Record<string, unknown>): boolean {
     if (!request.replyTo) return false;
@@ -111,21 +111,21 @@ export class PciBrokerService implements OnModuleInit, OnModuleDestroy {
         await this.connect();
         return;
       } catch (error) {
-        this.logger.warn(`Sin conexión a PCI_RABBITMQ_URL para los turnos: ${(error as Error).message}. Reintento en ${RECONNECT_DELAY_MS} ms`);
+        this.logger.warn(`Sin conexión a GLOBALBOT_RABBITMQ_URL para los turnos: ${(error as Error).message}. Reintento en ${RECONNECT_DELAY_MS} ms`);
         await sleep(RECONNECT_DELAY_MS);
       }
     }
   }
 
   private async connect(): Promise<void> {
-    const connection = await amqp.connect(this.config.localValue('PCI_RABBITMQ_URL')!);
+    const connection = await amqp.connect(this.config.localValue('GLOBALBOT_RABBITMQ_URL')!);
     this.connection = connection;
     connection.on('error', (error: Error) => this.logger.warn(`Error AMQP (turnos con pci): ${error.message}`));
     connection.on('close', () => {
       if (this.connection !== connection) return;
       this.channel = undefined;
       if (this.stopping) return;
-      this.logger.warn('Se cortó la conexión de turnos a PCI_RABBITMQ_URL, reconectando…');
+      this.logger.warn('Se cortó la conexión de turnos a GLOBALBOT_RABBITMQ_URL, reconectando…');
       void sleep(RECONNECT_DELAY_MS).then(() => this.connectLoop());
     });
 

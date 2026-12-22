@@ -2,19 +2,19 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { SipService } from '../../sip/sip.service';
 import { HealthService } from '../health.service';
 import { OutboundCallsService, OutboundCommand } from '../outbound-calls.service';
-import { BrokerMessage, PciBrokerService } from './pci-broker.service';
+import { BrokerMessage, GlobalbotBrokerService } from './globalbot-broker.service';
 
 /**
- * Comandos de pci por `voicebot.commands` (contrato §6, C63): `call.outbound`, `call.hangup`,
+ * Comandos de pci por `globalvoice.commands` (contrato §6, C63): `call.outbound`, `call.hangup`,
  * `sip.provision` y `health.check`. Si el comando trae `replyTo`, la respuesta va por RPC como
- * `voice.turn`; un error se responde como `{error}`.
+ * `globalvoice.turn`; un error se responde como `{error}`.
  */
 @Injectable()
 export class CommandsService implements OnModuleInit {
   private readonly logger = new Logger(CommandsService.name);
 
   constructor(
-    private readonly broker: PciBrokerService,
+    private readonly broker: GlobalbotBrokerService,
     private readonly outbound: OutboundCallsService,
     private readonly sip: SipService,
     private readonly health: HealthService,

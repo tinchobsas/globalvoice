@@ -81,7 +81,7 @@ export class SipService implements OnModuleInit, OnModuleDestroy {
       });
     this.unwatch = [
       sync(OUTBOUND_KEYS, (change) => this.syncOutbound(change), () => false),
-      sync(INBOUND_KEYS, (change) => this.syncInbound(change), () => this.config.pciMode),
+      sync(INBOUND_KEYS, (change) => this.syncInbound(change), () => this.config.globalbotMode),
     ];
   }
 

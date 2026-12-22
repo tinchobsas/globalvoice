@@ -13,11 +13,11 @@ Snapshot del voicebot original (rama `feat/integracion-voicebot` de `tinchobsas/
 
 Lo que **todavía habla de pci** y hay que adaptar (hito H10.1 del plan de GlobalBot):
 
-- `apps/api/src/voicebot/pci/` y `apps/api/src/config/pci-config.sync.ts` — el adaptador HTTP + broker
-  contra pci (`PCI_URL`, `PCI_SERVICE_TOKEN`, `PCI_RABBITMQ_URL`, colas `voice.turn` / `voice.events` /
-  `voicebot.commands`).
+- `apps/api/src/voicebot/pci/` y `apps/api/src/config/globalbot-config.sync.ts` — el adaptador HTTP + broker
+  contra pci (`GLOBALBOT_URL`, `GLOBALBOT_SERVICE_TOKEN`, `GLOBALBOT_RABBITMQ_URL`, colas `globalvoice.turn` / `globalvoice.events` /
+  `globalvoice.commands`).
 - `apps/api/.env.example` — el bloque `PCI_*` y los comentarios que mencionan pci.
-- Nombres de paquete (`@voicebot/api`) y de claves `VOICEBOT_*`.
+- Nombres de paquete (`@voicebot/api`) y de claves `GLOBALVOICE_*`.
 
 ## Contrato
 

@@ -62,7 +62,7 @@ describe('PiperSupervisor (C68)', () => {
     mkdirSync(join(home, 'voices'));
     writeFileSync(join(home, 'voices', 'es_AR-daniela-high.onnx'), '');
     port = await freePort();
-    env = { VOICEBOT_TTS_PROVIDER: 'piper', PIPER_URL: `http://127.0.0.1:${port}`, PIPER_HOME: home };
+    env = { GLOBALVOICE_TTS_PROVIDER: 'piper', PIPER_URL: `http://127.0.0.1:${port}`, PIPER_HOME: home };
   });
 
   afterEach(async () => {
@@ -93,7 +93,7 @@ describe('PiperSupervisor (C68)', () => {
     await supervisor.reconcile(); // sigue arriba: no levanta otro
     expect(supervisor.launched).toHaveLength(1);
 
-    env.VOICEBOT_TTS_PROVIDER = 'minimax';
+    env.GLOBALVOICE_TTS_PROVIDER = 'minimax';
     await supervisor.reconcile();
     expect(supervisor.ready).toBe(false);
     await until(async () => !(await answers(port)));
@@ -118,7 +118,7 @@ describe('PiperSupervisor (C68)', () => {
     expect(supervisor.launched).toHaveLength(0);
     expect(supervisor.ready).toBe(true);
 
-    env.VOICEBOT_TTS_PROVIDER = 'minimax';
+    env.GLOBALVOICE_TTS_PROVIDER = 'minimax';
     await supervisor.reconcile();
     expect(await answers(port)).toBe(true);
   });
@@ -135,7 +135,7 @@ describe('PiperSupervisor (C68)', () => {
     const second = build();
     await second.reconcile();
     expect(second.launched).toHaveLength(0); // lo adoptó
-    env.VOICEBOT_TTS_PROVIDER = 'minimax';
+    env.GLOBALVOICE_TTS_PROVIDER = 'minimax';
     await second.reconcile();
     await until(async () => !(await answers(port)));
     expect(pid).toBeDefined();

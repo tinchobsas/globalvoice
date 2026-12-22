@@ -9,7 +9,7 @@ export type { ChatMessage } from './llm/llm-adapter';
 export { stripThinking, ThinkFilter } from './llm/think-filter';
 
 /**
- * Pensado para ser leído en voz alta: corto y sin formato. VOICEBOT_SYSTEM_PROMPT lo pisa.
+ * Pensado para ser leído en voz alta: corto y sin formato. GLOBALVOICE_SYSTEM_PROMPT lo pisa.
  * Con "una o dos oraciones" a secas el modelo igual contestaba 3-4 y, en instrucciones con
  * pasos, los recitaba todos: por eso el tope de palabras y "solo el primer paso".
  * Sin la regla de "no tenés información en tiempo real" inventaba datos actuales (técnico
@@ -33,7 +33,7 @@ const DEFAULT_SYSTEM_PROMPT =
 
 /**
  * Cierra SIEMPRE el system, después de lo que agregue pci (guided/delegate) o de un
- * VOICEBOT_SYSTEM_PROMPT propio: lo último que lee el modelo manda. Con la regla de idioma solo en
+ * GLOBALVOICE_SYSTEM_PROMPT propio: lo último que lee el modelo manda. Con la regla de idioma solo en
  * el medio, un systemPrompt o un context de pci (a veces en inglés) la tapaban y el M3 contestó
  * entero en inglés (prueba en vivo de H3, 2026-10-24).
  */
@@ -57,7 +57,7 @@ const ALIASES: Record<string, VoiceLlmProvider> = {
   minimax: 'minimax',
 };
 
-/** URL oficial de cada proveedor, si pci no manda VOICEBOT_LLM_BASE_URL. */
+/** URL oficial de cada proveedor, si pci no manda GLOBALVOICE_LLM_BASE_URL. */
 const BASE_URLS: Record<VoiceLlmProvider, string> = {
   openai: 'https://api.openai.com/v1',
   openrouter: 'https://openrouter.ai/api/v1',
@@ -78,14 +78,14 @@ interface Resolved {
 
 /**
  * LLM de voz, siempre en streaming (docs/LATENCIA.md), de cualquiera de los proveedores de pci
- * (contrato DA10, C53). El proveedor sale de VOICEBOT_LLM_PROVIDER y se lee en cada pedido (pci lo
+ * (contrato DA10, C53). El proveedor sale de GLOBALVOICE_LLM_PROVIDER y se lee en cada pedido (pci lo
  * cambia en caliente); cada uno va por su adaptador:
- * - openai, openrouter y minimax con VOICEBOT_LLM_API=openai → `/chat/completions`;
- * - claude y minimax con VOICEBOT_LLM_API=anthropic (default) → `/v1/messages`. MiniMax-M3 por esta
+ * - openai, openrouter y minimax con GLOBALVOICE_LLM_API=openai → `/chat/completions`;
+ * - claude y minimax con GLOBALVOICE_LLM_API=anthropic (default) → `/v1/messages`. MiniMax-M3 por esta
  *   interfaz y con `thinking: disabled` es lo único medido sin razonamiento: 1.ª palabra en ~0,6-0,9 s;
  *   por la OpenAI el M3 y los M2.x razonan (2-4 s);
  * - gemini → `streamGenerateContent` con SSE.
- * Sin VOICEBOT_LLM_PROVIDER (modo local, o un pci anterior a C53) se usa MiniMax con las
+ * Sin GLOBALVOICE_LLM_PROVIDER (modo local, o un pci anterior a C53) se usa MiniMax con las
  * MINIMAX_LLM_* y la MINIMAX_API_KEY de siempre. La key nunca se loguea.
  */
 @Injectable()
@@ -125,11 +125,11 @@ export class VoiceLlmService {
   }
 
   private get systemPrompt(): string {
-    return this.config.get<string>('VOICEBOT_SYSTEM_PROMPT') || DEFAULT_SYSTEM_PROMPT;
+    return this.config.get<string>('GLOBALVOICE_SYSTEM_PROMPT') || DEFAULT_SYSTEM_PROMPT;
   }
 
   private resolve(): Resolved {
-    const raw = this.config.get<string>('VOICEBOT_LLM_PROVIDER', '').trim().toLowerCase();
+    const raw = this.config.get<string>('GLOBALVOICE_LLM_PROVIDER', '').trim().toLowerCase();
     if (!raw) return this.legacyMinimax();
     const provider = ALIASES[raw];
     if (!provider) {
@@ -139,14 +139,14 @@ export class VoiceLlmService {
           : `Proveedor de LLM de voz desconocido: ${raw}`,
       );
     }
-    const apiKey = this.config.get<string>('VOICEBOT_LLM_API_KEY', '');
-    const model = this.config.get<string>('VOICEBOT_LLM_MODEL', provider === 'minimax' ? 'MiniMax-M3' : '');
-    if (!apiKey) throw new BadGatewayException(`Falta VOICEBOT_LLM_API_KEY para el LLM de voz (${provider})`);
-    if (!model) throw new BadGatewayException(`Falta VOICEBOT_LLM_MODEL para el LLM de voz (${provider})`);
-    const baseUrl = (this.config.get<string>('VOICEBOT_LLM_BASE_URL', '') || BASE_URLS[provider]).replace(/\/+$/, '');
-    const maxTokens = Number(this.config.get<string>('VOICEBOT_LLM_MAX_TOKENS', '150')) || 150;
+    const apiKey = this.config.get<string>('GLOBALVOICE_LLM_API_KEY', '');
+    const model = this.config.get<string>('GLOBALVOICE_LLM_MODEL', provider === 'minimax' ? 'MiniMax-M3' : '');
+    if (!apiKey) throw new BadGatewayException(`Falta GLOBALVOICE_LLM_API_KEY para el LLM de voz (${provider})`);
+    if (!model) throw new BadGatewayException(`Falta GLOBALVOICE_LLM_MODEL para el LLM de voz (${provider})`);
+    const baseUrl = (this.config.get<string>('GLOBALVOICE_LLM_BASE_URL', '') || BASE_URLS[provider]).replace(/\/+$/, '');
+    const maxTokens = Number(this.config.get<string>('GLOBALVOICE_LLM_MAX_TOKENS', '150')) || 150;
     if (provider === 'minimax') {
-      return this.minimax(baseUrl, apiKey, model, maxTokens, this.config.get<string>('VOICEBOT_LLM_API', 'anthropic'));
+      return this.minimax(baseUrl, apiKey, model, maxTokens, this.config.get<string>('GLOBALVOICE_LLM_API', 'anthropic'));
     }
     const adapter = provider === 'claude' ? this.anthropic : provider === 'gemini' ? this.gemini : this.openAi;
     return { adapter, label: `${provider}/${model}`, baseUrl, apiKey, model, maxTokens };

@@ -54,13 +54,13 @@ const collect = async (llm: VoiceLlmService) => {
     out += text;
   return out;
 };
-const service = (env: Record<string, string>) => new VoiceLlmService(fakeConfig({ VOICEBOT_SYSTEM_PROMPT: 'VOZ', ...env }));
+const service = (env: Record<string, string>) => new VoiceLlmService(fakeConfig({ GLOBALVOICE_SYSTEM_PROMPT: 'VOZ', ...env }));
 const openAiDelta = (text: string) => ({ choices: [{ delta: { content: text } }] });
 
 describe('VoiceLlmService por proveedor (DA10)', () => {
   it('openai: /chat/completions con Bearer, system primero, y lee choices.delta (sin <think>)', async () => {
     reply.events = [openAiDelta('<think>razono</think>Ho'), openAiDelta('la.'), '[DONE]'];
-    const llm = service({ VOICEBOT_LLM_PROVIDER: 'openai', VOICEBOT_LLM_MODEL: 'gpt-x', VOICEBOT_LLM_API_KEY: 'k-openai', VOICEBOT_LLM_BASE_URL: `${base}/v1/` });
+    const llm = service({ GLOBALVOICE_LLM_PROVIDER: 'openai', GLOBALVOICE_LLM_MODEL: 'gpt-x', GLOBALVOICE_LLM_API_KEY: 'k-openai', GLOBALVOICE_LLM_BASE_URL: `${base}/v1/` });
     expect(await collect(llm)).toBe('Hola.');
 
     const [req] = seen;
@@ -74,7 +74,7 @@ describe('VoiceLlmService por proveedor (DA10)', () => {
 
   it('openrouter: mismo formato OpenAI', async () => {
     reply.events = [openAiDelta('Dale.'), '[DONE]'];
-    const llm = service({ VOICEBOT_LLM_PROVIDER: 'openrouter', VOICEBOT_LLM_MODEL: 'meta/llama', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base, VOICEBOT_LLM_MAX_TOKENS: '90' });
+    const llm = service({ GLOBALVOICE_LLM_PROVIDER: 'openrouter', GLOBALVOICE_LLM_MODEL: 'meta/llama', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base, GLOBALVOICE_LLM_MAX_TOKENS: '90' });
     expect(await collect(llm)).toBe('Dale.');
     expect(seen[0].url).toBe('/chat/completions');
     expect(seen[0].body).toMatchObject({ model: 'meta/llama', max_tokens: 90 });
@@ -87,7 +87,7 @@ describe('VoiceLlmService por proveedor (DA10)', () => {
       { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Buen día.' } },
       { type: 'message_stop' },
     ];
-    const llm = service({ VOICEBOT_LLM_PROVIDER: 'claude', VOICEBOT_LLM_MODEL: 'claude-x', VOICEBOT_LLM_API_KEY: 'k-claude', VOICEBOT_LLM_BASE_URL: base });
+    const llm = service({ GLOBALVOICE_LLM_PROVIDER: 'claude', GLOBALVOICE_LLM_MODEL: 'claude-x', GLOBALVOICE_LLM_API_KEY: 'k-claude', GLOBALVOICE_LLM_BASE_URL: base });
     expect(await collect(llm)).toBe('Buen día.');
     const [req] = seen;
     expect(req.url).toBe('/v1/messages');
@@ -99,20 +99,20 @@ describe('VoiceLlmService por proveedor (DA10)', () => {
 
   it('minimax (anthropic, default): /anthropic/v1/messages en la raíz del host y thinking disabled', async () => {
     reply.events = [{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hola.' } }];
-    const llm = service({ VOICEBOT_LLM_PROVIDER: 'minimax', VOICEBOT_LLM_API_KEY: 'k-mm', VOICEBOT_LLM_BASE_URL: `${base}/v1` });
+    const llm = service({ GLOBALVOICE_LLM_PROVIDER: 'minimax', GLOBALVOICE_LLM_API_KEY: 'k-mm', GLOBALVOICE_LLM_BASE_URL: `${base}/v1` });
     expect(await collect(llm)).toBe('Hola.');
     expect(seen[0].url).toBe('/anthropic/v1/messages');
     expect(seen[0].body).toMatchObject({ model: 'MiniMax-M3', thinking: { type: 'disabled' } });
   });
 
-  it('minimax con VOICEBOT_LLM_API=openai: /v1/chat/completions (Text-01)', async () => {
+  it('minimax con GLOBALVOICE_LLM_API=openai: /v1/chat/completions (Text-01)', async () => {
     reply.events = [openAiDelta('Hola.'), '[DONE]'];
-    const llm = service({ VOICEBOT_LLM_PROVIDER: 'minimax', VOICEBOT_LLM_API: 'openai', VOICEBOT_LLM_MODEL: 'MiniMax-Text-01', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: `${base}/v1` });
+    const llm = service({ GLOBALVOICE_LLM_PROVIDER: 'minimax', GLOBALVOICE_LLM_API: 'openai', GLOBALVOICE_LLM_MODEL: 'MiniMax-Text-01', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: `${base}/v1` });
     expect(await collect(llm)).toBe('Hola.');
     expect(seen[0].url).toBe('/v1/chat/completions');
   });
 
-  it('sin VOICEBOT_LLM_PROVIDER: MiniMax con las MINIMAX_LLM_* y la MINIMAX_API_KEY de siempre', async () => {
+  it('sin GLOBALVOICE_LLM_PROVIDER: MiniMax con las MINIMAX_LLM_* y la MINIMAX_API_KEY de siempre', async () => {
     reply.events = [{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hola.' } }];
     const llm = service({ MINIMAX_API_KEY: 'k-legacy', MINIMAX_BASE_URL: `${base}/v1`, MINIMAX_LLM_MODEL: 'MiniMax-M3' });
     expect(await collect(llm)).toBe('Hola.');
@@ -125,7 +125,7 @@ describe('VoiceLlmService por proveedor (DA10)', () => {
       { candidates: [{ content: { parts: [{ text: 'pienso', thought: true }, { text: '¿En qué ' }] } }] },
       { candidates: [{ content: { parts: [{ text: 'te ayudo?' }] } }] },
     ];
-    const llm = service({ VOICEBOT_LLM_PROVIDER: 'gemini', VOICEBOT_LLM_MODEL: 'gemini-2.5-flash', VOICEBOT_LLM_API_KEY: 'k-gem', VOICEBOT_LLM_BASE_URL: base });
+    const llm = service({ GLOBALVOICE_LLM_PROVIDER: 'gemini', GLOBALVOICE_LLM_MODEL: 'gemini-2.5-flash', GLOBALVOICE_LLM_API_KEY: 'k-gem', GLOBALVOICE_LLM_BASE_URL: base });
     expect(await collect(llm)).toBe('¿En qué te ayudo?');
     const [req] = seen;
     expect(req.url).toBe('/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse');
@@ -142,52 +142,52 @@ describe('VoiceLlmService por proveedor (DA10)', () => {
       for await (const text of llm.stream([{ role: 'user', content: 'hola' }], undefined, 'DE PCI', temperature)) void text;
     };
     reply.events = [openAiDelta('Hola.'), '[DONE]'];
-    await withTemp(service({ VOICEBOT_LLM_PROVIDER: 'openai', VOICEBOT_LLM_MODEL: 'gpt-x', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base }), 0.2);
+    await withTemp(service({ GLOBALVOICE_LLM_PROVIDER: 'openai', GLOBALVOICE_LLM_MODEL: 'gpt-x', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base }), 0.2);
     expect(seen[0].body.temperature).toBe(0.2);
     reply.events = [{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hola.' } }];
-    await withTemp(service({ VOICEBOT_LLM_PROVIDER: 'claude', VOICEBOT_LLM_MODEL: 'claude-x', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base }), 1.7);
+    await withTemp(service({ GLOBALVOICE_LLM_PROVIDER: 'claude', GLOBALVOICE_LLM_MODEL: 'claude-x', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base }), 1.7);
     expect(seen[1].body.temperature).toBe(1);
-    await withTemp(service({ VOICEBOT_LLM_PROVIDER: 'minimax', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: `${base}/v1` }), 0);
+    await withTemp(service({ GLOBALVOICE_LLM_PROVIDER: 'minimax', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: `${base}/v1` }), 0);
     expect(seen[2].body.temperature).toBe(0.01);
     reply.events = [{ candidates: [{ content: { parts: [{ text: 'Hola.' }] } }] }];
-    await withTemp(service({ VOICEBOT_LLM_PROVIDER: 'gemini', VOICEBOT_LLM_MODEL: 'gemini-2.5-pro', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base }), 0.3);
+    await withTemp(service({ GLOBALVOICE_LLM_PROVIDER: 'gemini', GLOBALVOICE_LLM_MODEL: 'gemini-2.5-pro', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base }), 0.3);
     expect(seen[3].body.generationConfig).toEqual({ maxOutputTokens: 150, temperature: 0.3 });
     reply.events = [openAiDelta('Hola.'), '[DONE]'];
-    await withTemp(service({ VOICEBOT_LLM_PROVIDER: 'openai', VOICEBOT_LLM_MODEL: 'gpt-x', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base }));
+    await withTemp(service({ GLOBALVOICE_LLM_PROVIDER: 'openai', GLOBALVOICE_LLM_MODEL: 'gpt-x', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base }));
     expect(seen[4].body).not.toHaveProperty('temperature');
   });
 
   it('gemini pro: no se le apaga el razonamiento (no acepta thinkingBudget 0)', async () => {
     reply.events = [{ candidates: [{ content: { parts: [{ text: 'Hola.' }] } }] }];
-    await collect(service({ VOICEBOT_LLM_PROVIDER: 'gemini', VOICEBOT_LLM_MODEL: 'gemini-2.5-pro', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base }));
+    await collect(service({ GLOBALVOICE_LLM_PROVIDER: 'gemini', GLOBALVOICE_LLM_MODEL: 'gemini-2.5-pro', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base }));
     expect(seen[0].body.generationConfig).toEqual({ maxOutputTokens: 150 });
   });
 
   it('errores: HTTP 401 y un error dentro del stream son falla del turno', async () => {
     reply = { status: 401, text: '{"error":"invalid key"}' };
-    const openai = service({ VOICEBOT_LLM_PROVIDER: 'openai', VOICEBOT_LLM_MODEL: 'm', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base });
+    const openai = service({ GLOBALVOICE_LLM_PROVIDER: 'openai', GLOBALVOICE_LLM_MODEL: 'm', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base });
     await expect(collect(openai)).rejects.toThrow(/HTTP 401/);
 
     reply = { events: [{ type: 'error', error: { type: 'overloaded_error', message: 'ocupado' } }] };
-    const claude = service({ VOICEBOT_LLM_PROVIDER: 'claude', VOICEBOT_LLM_MODEL: 'm', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base });
+    const claude = service({ GLOBALVOICE_LLM_PROVIDER: 'claude', GLOBALVOICE_LLM_MODEL: 'm', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base });
     await expect(collect(claude)).rejects.toThrow(/overloaded_error/);
 
     reply = { events: [{ error: { message: 'quota' } }] };
-    const gemini = service({ VOICEBOT_LLM_PROVIDER: 'gemini', VOICEBOT_LLM_MODEL: 'm', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_BASE_URL: base });
+    const gemini = service({ GLOBALVOICE_LLM_PROVIDER: 'gemini', GLOBALVOICE_LLM_MODEL: 'm', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_BASE_URL: base });
     await expect(collect(gemini)).rejects.toThrow(/quota/);
   });
 
   it('opencodego no es apto para voz; sin key o sin modelo no se llama a nadie', async () => {
-    await expect(collect(service({ VOICEBOT_LLM_PROVIDER: 'opencodego', VOICEBOT_LLM_API_KEY: 'k', VOICEBOT_LLM_MODEL: 'm' }))).rejects.toThrow(/opencodego/);
-    await expect(collect(service({ VOICEBOT_LLM_PROVIDER: 'openai', VOICEBOT_LLM_MODEL: 'm' }))).rejects.toThrow(/VOICEBOT_LLM_API_KEY/);
-    await expect(collect(service({ VOICEBOT_LLM_PROVIDER: 'gemini', VOICEBOT_LLM_API_KEY: 'k' }))).rejects.toThrow(/VOICEBOT_LLM_MODEL/);
+    await expect(collect(service({ GLOBALVOICE_LLM_PROVIDER: 'opencodego', GLOBALVOICE_LLM_API_KEY: 'k', GLOBALVOICE_LLM_MODEL: 'm' }))).rejects.toThrow(/opencodego/);
+    await expect(collect(service({ GLOBALVOICE_LLM_PROVIDER: 'openai', GLOBALVOICE_LLM_MODEL: 'm' }))).rejects.toThrow(/GLOBALVOICE_LLM_API_KEY/);
+    await expect(collect(service({ GLOBALVOICE_LLM_PROVIDER: 'gemini', GLOBALVOICE_LLM_API_KEY: 'k' }))).rejects.toThrow(/GLOBALVOICE_LLM_MODEL/);
     expect(seen).toHaveLength(0);
   });
 
   it('la key nunca va al log', async () => {
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     reply.events = [openAiDelta('Hola.'), '[DONE]'];
-    await collect(service({ VOICEBOT_LLM_PROVIDER: 'openai', VOICEBOT_LLM_MODEL: 'gpt-x', VOICEBOT_LLM_API_KEY: 'sk-secreta-123', VOICEBOT_LLM_BASE_URL: base }));
+    await collect(service({ GLOBALVOICE_LLM_PROVIDER: 'openai', GLOBALVOICE_LLM_MODEL: 'gpt-x', GLOBALVOICE_LLM_API_KEY: 'sk-secreta-123', GLOBALVOICE_LLM_BASE_URL: base }));
     expect(log).toHaveBeenCalled();
     expect(JSON.stringify(log.mock.calls)).not.toContain('sk-secreta-123');
   });

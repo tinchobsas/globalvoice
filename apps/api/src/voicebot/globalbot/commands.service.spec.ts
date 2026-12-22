@@ -1,10 +1,10 @@
 import { SipService } from '../../sip/sip.service';
 import { HealthService } from '../health.service';
 import { OutboundCallsService } from '../outbound-calls.service';
-import { BrokerMessage, CommandHandler, PciBrokerService } from './pci-broker.service';
+import { BrokerMessage, CommandHandler, GlobalbotBrokerService } from './globalbot-broker.service';
 import { CommandsService } from './commands.service';
 
-/** voicebot.commands (contrato §6): cada comando llega al servicio que corresponde y se responde por RPC. */
+/** globalvoice.commands (contrato §6): cada comando llega al servicio que corresponde y se responde por RPC. */
 
 function build() {
   let handler: CommandHandler | undefined;
@@ -22,7 +22,7 @@ function build() {
   };
   const health = { check: jest.fn(async () => ({ ok: true, livekit: true, rabbitmq: true, minimax: true, configVersion: 7, activeCalls: 1 })) };
   const service = new CommandsService(
-    broker as unknown as PciBrokerService,
+    broker as unknown as GlobalbotBrokerService,
     outbound as unknown as OutboundCallsService,
     sip as unknown as SipService,
     health as unknown as HealthService,

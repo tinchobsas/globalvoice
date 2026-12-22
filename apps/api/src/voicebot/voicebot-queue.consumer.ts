@@ -10,14 +10,14 @@ const RECONNECT_DELAY_MS = 5000;
 const UNKNOWN_WARN_MS = 30000;
 /** Claves `reconecta` del consumer (contrato §3.4). */
 const RESTART_KEYS = [
-  'VOICEBOT_ENABLED',
-  'VOICEBOT_SOURCE',
+  'GLOBALVOICE_ENABLED',
+  'GLOBALVOICE_SOURCE',
   'RABBITMQ_URL',
   'STT_EXCHANGE',
-  'VOICEBOT_QUEUE',
-  'VOICEBOT_ROUTING_KEY',
-  'VOICEBOT_QUEUE_TTL_MS',
-  'VOICEBOT_PREFETCH',
+  'GLOBALVOICE_QUEUE',
+  'GLOBALVOICE_ROUTING_KEY',
+  'GLOBALVOICE_QUEUE_TTL_MS',
+  'GLOBALVOICE_PREFETCH',
 ];
 
 /** La declaración chocó con una cola que ya existe con otras propiedades (406). */
@@ -27,7 +27,7 @@ function isPreconditionFailed(error: unknown): boolean {
 }
 
 /**
- * Entrada del voicebot por RabbitMQ (VOICEBOT_SOURCE=amqp, el default).
+ * Entrada del voicebot por RabbitMQ (GLOBALVOICE_SOURCE=amqp, el default).
  *
  * El evento no trae room: va en la routing key. El worker del stt publica
  * `transcript.<callKey>` (contrato §4) y acá se bindea `transcript.#`. Solo se atienden las
@@ -36,7 +36,7 @@ function isPreconditionFailed(error: unknown): boolean {
  *
  * - Ack recién cuando el turno que incluye el mensaje terminó: si la API se cae a mitad
  *   de una respuesta, RabbitMQ lo vuelve a entregar.
- * - La cola tiene x-message-ttl (VOICEBOT_QUEUE_TTL_MS): en una charla de voz una frase
+ * - La cola tiene x-message-ttl (GLOBALVOICE_QUEUE_TTL_MS): en una charla de voz una frase
  *   vieja no sirve, así que lo que espera de más se descarta. Si la cola ya existe con otro
  *   TTL, RabbitMQ rechaza la declaración (PRECONDITION_FAILED): se borra y se recrea, total
  *   lo que tenía adentro eran frases viejas.
@@ -76,8 +76,8 @@ export class VoicebotQueueConsumer implements OnModuleInit, OnModuleDestroy {
   }
 
   private get enabled(): boolean {
-    const on = ['true', '1', 'yes', 'on'].includes(this.config.get<string>('VOICEBOT_ENABLED', 'false').trim().toLowerCase());
-    return on && this.config.get<string>('VOICEBOT_SOURCE', 'amqp').trim().toLowerCase() === 'amqp';
+    const on = ['true', '1', 'yes', 'on'].includes(this.config.get<string>('GLOBALVOICE_ENABLED', 'false').trim().toLowerCase());
+    return on && this.config.get<string>('GLOBALVOICE_SOURCE', 'amqp').trim().toLowerCase() === 'amqp';
   }
 
   private async restart(): Promise<void> {
@@ -119,8 +119,8 @@ export class VoicebotQueueConsumer implements OnModuleInit, OnModuleDestroy {
   private async consume(generation: number): Promise<void> {
     const url = this.config.getOrThrow<string>('RABBITMQ_URL');
     const exchange = this.config.getOrThrow<string>('STT_EXCHANGE');
-    const queue = this.config.get<string>('VOICEBOT_QUEUE', 'voicebot.turns');
-    const binding = this.config.get<string>('VOICEBOT_ROUTING_KEY', 'transcript.#');
+    const queue = this.config.get<string>('GLOBALVOICE_QUEUE', 'globalvoice.turns');
+    const binding = this.config.get<string>('GLOBALVOICE_ROUTING_KEY', 'transcript.#');
 
     const connection = await amqp.connect(url);
     if (generation !== this.generation) {
@@ -138,7 +138,7 @@ export class VoicebotQueueConsumer implements OnModuleInit, OnModuleDestroy {
 
     let channel = await this.openChannel(connection);
     await channel.assertExchange(exchange, 'topic', { durable: true });
-    const ttl = Number(this.config.get<string>('VOICEBOT_QUEUE_TTL_MS', '30000'));
+    const ttl = Number(this.config.get<string>('GLOBALVOICE_QUEUE_TTL_MS', '30000'));
     const declare = (ch: amqp.Channel) => ch.assertQueue(queue, { durable: true, arguments: { 'x-message-ttl': ttl } });
     try {
       await declare(channel);
@@ -152,7 +152,7 @@ export class VoicebotQueueConsumer implements OnModuleInit, OnModuleDestroy {
     }
     this.channel = channel;
     await channel.bindQueue(queue, exchange, binding);
-    await channel.prefetch(Number(this.config.get<string>('VOICEBOT_PREFETCH', '50')));
+    await channel.prefetch(Number(this.config.get<string>('GLOBALVOICE_PREFETCH', '50')));
 
     await channel.consume(queue, (msg) => {
       if (msg) this.onMessage(channel, msg, binding);

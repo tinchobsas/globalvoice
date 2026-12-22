@@ -23,23 +23,23 @@ const DEFAULT_BUSY_TEXT = 'En este momento todas las líneas están ocupadas. Po
 
 /** Si cambia alguna, se vuelven a precargar los saludos. */
 const PRELOAD_KEYS = [
-  'VOICEBOT_ENABLED',
-  'VOICEBOT_GREETING_ENABLED',
-  'VOICEBOT_GREETING',
-  'VOICEBOT_BUSY_TEXT',
-  'VOICEBOT_FILLER_TEXT',
-  'VOICEBOT_FALLBACK_TEXT',
-  'VOICEBOT_PCI_DOWN_TEXT',
-  'VOICEBOT_NOISE_TEXT',
+  'GLOBALVOICE_ENABLED',
+  'GLOBALVOICE_GREETING_ENABLED',
+  'GLOBALVOICE_GREETING',
+  'GLOBALVOICE_BUSY_TEXT',
+  'GLOBALVOICE_FILLER_TEXT',
+  'GLOBALVOICE_FALLBACK_TEXT',
+  'GLOBALVOICE_GLOBALBOT_DOWN_TEXT',
+  'GLOBALVOICE_NOISE_TEXT',
   ...TTS_VOICE_KEYS,
   'CALL_AUDIO_SAMPLE_RATE',
 ];
 
 /** Si cambia alguna, se vuelven a pregrabar los literales de los flujos (C60) y los avisos de espera (C65). */
-const LITERAL_KEYS = [VOICE_LITERALS_KEY, ...WAIT_TEXT_KEYS, 'VOICEBOT_ENABLED', ...TTS_VOICE_KEYS, 'CALL_AUDIO_SAMPLE_RATE'];
+const LITERAL_KEYS = [VOICE_LITERALS_KEY, ...WAIT_TEXT_KEYS, 'GLOBALVOICE_ENABLED', ...TTS_VOICE_KEYS, 'CALL_AUDIO_SAMPLE_RATE'];
 
 /** Textos fijos del canal de voz con pci (§5.5): se pregraban al arrancar y cuando cambian. */
-const PCI_TEXT_KEYS = ['VOICEBOT_FILLER_TEXT', 'VOICEBOT_FALLBACK_TEXT', 'VOICEBOT_PCI_DOWN_TEXT', 'VOICEBOT_NOISE_TEXT'];
+const PCI_TEXT_KEYS = ['GLOBALVOICE_FILLER_TEXT', 'GLOBALVOICE_FALLBACK_TEXT', 'GLOBALVOICE_GLOBALBOT_DOWN_TEXT', 'GLOBALVOICE_NOISE_TEXT'];
 
 export interface Greeting {
   text: string;
@@ -48,11 +48,11 @@ export interface Greeting {
 
 /**
  * Saludo inicial del bot, pregrabado: cada variante (mañana/tarde/noche) se genera una
- * sola vez con el TTS y queda en VOICEBOT_GREETING_DIR como MP3. El nombre del archivo es
- * un hash del texto y la voz, así que cambiar VOICEBOT_GREETING o la voz regenera solo.
+ * sola vez con el TTS y queda en GLOBALVOICE_GREETING_DIR como MP3. El nombre del archivo es
+ * un hash del texto y la voz, así que cambiar GLOBALVOICE_GREETING o la voz regenera solo.
  * Al arrancar se precargan las tres en memoria para que el saludo salga sin demora, y de
  * nuevo si cambia (desde pci) el texto o la voz.
- * El mensaje de ocupado (VOICEBOT_BUSY_TEXT, C46) se pregraba igual, aunque el saludo esté apagado.
+ * El mensaje de ocupado (GLOBALVOICE_BUSY_TEXT, C46) se pregraba igual, aunque el saludo esté apagado.
  */
 @Injectable()
 export class GreetingService implements OnModuleInit, OnModuleDestroy {
@@ -99,9 +99,9 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
    */
   async preloadLiterals(): Promise<void> {
     const run = ++this.literalsRun;
-    if (!isOn(this.config.get<string>('VOICEBOT_ENABLED', 'false'))) return;
+    if (!isOn(this.config.get<string>('GLOBALVOICE_ENABLED', 'false'))) return;
     if (this.waitingForPiper()) return;
-    const texts = [...new Set([...this.config.voiceLiterals, ...(this.config.pciMode ? fixedWaitTexts(this.config) : [])])];
+    const texts = [...new Set([...this.config.voiceLiterals, ...(this.config.globalbotMode ? fixedWaitTexts(this.config) : [])])];
     if (texts.length === 0) return;
     let recorded = 0;
     let failed = 0;
@@ -136,11 +136,11 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
   }
 
   private preload(): void {
-    if (!isOn(this.config.get<string>('VOICEBOT_ENABLED', 'false'))) return;
+    if (!isOn(this.config.get<string>('GLOBALVOICE_ENABLED', 'false'))) return;
     if (this.waitingForPiper()) return;
     const periods = this.enabled ? (Object.keys(SALUTATIONS) as DayPeriod[]) : [];
     // Con pci, también los textos fijos del canal de voz (§5.5): tienen que salir sin demora.
-    const fixed = this.config.pciMode ? PCI_TEXT_KEYS.map((key) => this.config.get<string>(key, '')).filter(Boolean) : [];
+    const fixed = this.config.globalbotMode ? PCI_TEXT_KEYS.map((key) => this.config.get<string>(key, '')).filter(Boolean) : [];
     void Promise.all([...periods.map((period) => this.audio(this.text(period))), this.audio(this.busyText), ...fixed.map((text) => this.audio(text))])
       .then(() => this.logger.log(periods.length ? 'Saludos y mensaje de ocupado precargados' : 'Mensaje de ocupado precargado'))
       .catch((error: unknown) => this.logger.warn(`No se pudieron precargar los saludos: ${(error as Error).message}`));
@@ -155,7 +155,7 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
   }
 
   get enabled(): boolean {
-    return isOn(this.config.get<string>('VOICEBOT_ENABLED', 'false')) && isOn(this.config.get<string>('VOICEBOT_GREETING_ENABLED', 'true'));
+    return isOn(this.config.get<string>('GLOBALVOICE_ENABLED', 'false')) && isOn(this.config.get<string>('GLOBALVOICE_GREETING_ENABLED', 'true'));
   }
 
   /**
@@ -165,7 +165,7 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
    * (modo local) no hay lista: no se graba nada nuevo. Los avisos de espera (C65) también se graban.
    */
   remember(text: string): void {
-    if (!this.config.voiceLiterals.includes(text) && !(this.config.pciMode && fixedWaitTexts(this.config).includes(text))) return;
+    if (!this.config.voiceLiterals.includes(text) && !(this.config.globalbotMode && fixedWaitTexts(this.config).includes(text))) return;
     if (this.waitingForPiper()) return;
     void this.audio(text).catch((error: unknown) => this.logger.warn(`No se pudo grabar un literal de los flujos: ${(error as Error).message}`));
   }
@@ -185,7 +185,7 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
   }
 
   private get busyText(): string {
-    return this.config.get<string>('VOICEBOT_BUSY_TEXT') || DEFAULT_BUSY_TEXT;
+    return this.config.get<string>('GLOBALVOICE_BUSY_TEXT') || DEFAULT_BUSY_TEXT;
   }
 
   /** El saludo que corresponde a esta hora, listo para reproducir. */
@@ -194,9 +194,9 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
     return { text, audio: await this.audio(text) };
   }
 
-  /** Mañana de 5 a 12, tarde de 12 a 20, noche de 20 a 5, en VOICEBOT_TIMEZONE. */
+  /** Mañana de 5 a 12, tarde de 12 a 20, noche de 20 a 5, en GLOBALVOICE_TIMEZONE. */
   period(now: Date): DayPeriod {
-    const timeZone = this.config.get<string>('VOICEBOT_TIMEZONE', 'America/Argentina/Buenos_Aires');
+    const timeZone = this.config.get<string>('GLOBALVOICE_TIMEZONE', 'America/Argentina/Buenos_Aires');
     const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' }).format(now));
     if (hour >= 5 && hour < 12) return 'morning';
     if (hour >= 12 && hour < 20) return 'afternoon';
@@ -204,7 +204,7 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
   }
 
   text(period: DayPeriod): string {
-    const template = this.config.get<string>('VOICEBOT_GREETING') || DEFAULT_TEMPLATE;
+    const template = this.config.get<string>('GLOBALVOICE_GREETING') || DEFAULT_TEMPLATE;
     return template.replace('{saludo}', SALUTATIONS[period]);
   }
 
@@ -234,14 +234,14 @@ export class GreetingService implements OnModuleInit, OnModuleDestroy {
   }
 
   private file(text: string, voice: string): string {
-    const dir = resolve(this.config.get<string>('VOICEBOT_GREETING_DIR', './audio/greetings'));
+    const dir = resolve(this.config.get<string>('GLOBALVOICE_GREETING_DIR', './audio/greetings'));
     // Por lo que suena (speakable), no por el texto crudo: si cambia cómo se dice, se regraba.
     return join(dir, `${createHash('sha1').update(`${voice}|${speakable(text)}`).digest('hex').slice(0, 16)}.${ttsFileExtension(this.config)}`);
   }
 
   private async load(text: string, voice: string): Promise<PcmAudio> {
     const file = this.file(text, voice);
-    const dir = resolve(this.config.get<string>('VOICEBOT_GREETING_DIR', './audio/greetings'));
+    const dir = resolve(this.config.get<string>('GLOBALVOICE_GREETING_DIR', './audio/greetings'));
 
     let mp3: Buffer;
     try {

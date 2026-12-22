@@ -12,8 +12,8 @@ export interface Extension {
   enabled: boolean;
 }
 
-/** Respuesta de GET {PCI_URL}/integrations/voicebot/config (contrato §3.1), ya validada. */
-export interface PciConfig {
+/** Respuesta de GET {GLOBALBOT_URL}/integrations/globalvoice/config (contrato §3.1), ya validada. */
+export interface GlobalbotConfig {
   version: number;
   settings: Record<string, string>;
   extensions: Extension[];
@@ -46,9 +46,9 @@ export const isSecretKey = (key: string): boolean => SECRET.test(key);
  * los `settings` que manda pci (contrato §3.1). Reemplaza a ConfigService en todo el código:
  * `get`/`getOrThrow` se usan igual, pero el valor puede cambiar en caliente.
  *
- * - Sin PCI_URL (modo local, el de siempre): solo el `.env`, lista desde el arranque.
- * - Con PCI_URL: no está lista (`ready`) hasta que llega la primera config válida de pci;
- *   mientras tanto VOICEBOT_ENABLED vale false, así nadie atiende llamadas ni consume colas.
+ * - Sin GLOBALBOT_URL (modo local, el de siempre): solo el `.env`, lista desde el arranque.
+ * - Con GLOBALBOT_URL: no está lista (`ready`) hasta que llega la primera config válida de pci;
+ *   mientras tanto GLOBALVOICE_ENABLED vale false, así nadie atiende llamadas ni consume colas.
  *
  * Un valor vacío cuenta como ausente: vale el del `.env` o el default del que llama.
  * Los componentes que tienen conexiones abiertas se registran con `watch` y se rearman
@@ -65,12 +65,12 @@ export class VoicebotConfig {
   private readonly watchers = new Set<Watcher>();
 
   constructor(private readonly local: ConfigService) {
-    this.isReady = !this.pciMode;
+    this.isReady = !this.globalbotMode;
   }
 
-  /** La config viene de pci (hay PCI_URL en el `.env`). */
-  get pciMode(): boolean {
-    return Boolean(this.localValue('PCI_URL'));
+  /** La config viene de pci (hay GLOBALBOT_URL en el `.env`). */
+  get globalbotMode(): boolean {
+    return Boolean(this.localValue('GLOBALBOT_URL'));
   }
 
   get ready(): boolean {
@@ -96,7 +96,7 @@ export class VoicebotConfig {
    * de SIP_INBOUND_NUMBERS, para que el dev sin pci siga andando.
    */
   get enabledExtensions(): Extension[] {
-    if (this.pciMode) return this.extensionList.filter((extension) => extension.enabled);
+    if (this.globalbotMode) return this.extensionList.filter((extension) => extension.enabled);
     return [...new Set((this.get<string>('SIP_INBOUND_NUMBERS') ?? '').split(',').map((number) => number.trim()).filter(Boolean))].map(
       (number) => ({ id: number, number, name: number, tenantId: '', flowId: null, enabled: true }),
     );
@@ -114,7 +114,7 @@ export class VoicebotConfig {
     return value as T;
   }
 
-  /** Solo del `.env`: lo que no viene de pci (PCI_URL, PCI_SERVICE_TOKEN, PCI_RABBITMQ_URL…). */
+  /** Solo del `.env`: lo que no viene de pci (GLOBALBOT_URL, GLOBALBOT_SERVICE_TOKEN, GLOBALBOT_RABBITMQ_URL…). */
   localValue(key: string): string | undefined {
     const value = this.local.get<string>(key);
     return value === undefined || value === null || String(value) === '' ? undefined : String(value);
@@ -136,7 +136,7 @@ export class VoicebotConfig {
    * Aplica una config de pci. Devuelve false si se ignoró: versión vieja, o inválida (falta
    * algo obligatorio); en ese caso queda la anterior. Al arrancar acepta cualquier versión.
    */
-  apply(config: PciConfig): boolean {
+  apply(config: GlobalbotConfig): boolean {
     if (this.isReady && this.currentVersion !== null && config.version <= this.currentVersion) return false;
 
     const next = clean(config.settings);
@@ -188,7 +188,7 @@ export class VoicebotConfig {
 
   private effective(key: string): string | undefined {
     // Antes de la primera config de pci, nada arranca.
-    if (!this.isReady && key === 'VOICEBOT_ENABLED') return 'false';
+    if (!this.isReady && key === 'GLOBALVOICE_ENABLED') return 'false';
     const remote = this.remote[key];
     return remote !== undefined && remote !== '' ? remote : this.localValue(key);
   }

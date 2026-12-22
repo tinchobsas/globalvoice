@@ -66,7 +66,7 @@ describe('SipService', () => {
     expect(opts).toMatchObject({ waitUntilAnswered: true, ringingTimeout: 30 });
   });
 
-  it('puente (C71): mismo trunk, en el room de la llamada, con tono y el ring de VOICEBOT_TRANSFER_RING_MS; sin tocar el trunk', async () => {
+  it('puente (C71): mismo trunk, en el room de la llamada, con tono y el ring de GLOBALVOICE_TRANSFER_RING_MS; sin tocar el trunk', async () => {
     const createSipParticipant = jest.fn().mockResolvedValue({ participantIdentity: 'bridge-int-201_a' });
     const updateSipOutboundTrunk = jest.fn();
     const updateSipOutboundTrunkFields = jest.fn();
@@ -104,7 +104,7 @@ describe('SipService: entrante (contrato §3.5, C40)', () => {
   const ext = (number: string, enabled = true) => ({ id: `e-${number}`, number, name: `Interno ${number}`, tenantId: 't1', flowId: null, enabled });
   /** VoicebotConfig en modo pci con estos internos y SIP_INBOUND_*. */
   const pciConfig = (extensions: ReturnType<typeof ext>[], settings: Record<string, string> = {}) => {
-    const config = fakeConfig({ PCI_URL: 'http://pci', PCI_SERVICE_TOKEN: 't' });
+    const config = fakeConfig({ GLOBALBOT_URL: 'http://pci', GLOBALBOT_SERVICE_TOKEN: 't' });
     config.apply({ version: 1, settings: { ...env, SIP_INBOUND_ALLOWED_ADDRESSES: '192.168.1.169, 192.168.1.50', ...settings }, extensions });
     return config;
   };
@@ -244,7 +244,7 @@ describe('SipService: cambios de config en caliente', () => {
   });
 
   it('la primera config de pci NO toca el trunk saliente (sí el entrante)', async () => {
-    const config = fakeConfig({ PCI_URL: 'http://pci', PCI_SERVICE_TOKEN: 't' });
+    const config = fakeConfig({ GLOBALBOT_URL: 'http://pci', GLOBALBOT_SERVICE_TOKEN: 't' });
     const client = {
       ...outboundClient(),
       listSipInboundTrunk: jest.fn(async () => []),

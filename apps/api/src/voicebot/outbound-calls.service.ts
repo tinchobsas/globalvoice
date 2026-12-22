@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { CallOutcome, CallSessionResult, CallSessionService } from '../calls/call-session.service';
 import { PhoneRotationService } from '../calls/phone-rotation.service';
-import { CONTRACT_VERSION } from '../config/pci-config.sync';
+import { CONTRACT_VERSION } from '../config/globalbot-config.sync';
 import { VoicebotConfig } from '../config/voicebot-config';
 import { SipService } from '../sip/sip.service';
 import { IncomingCallsService } from './incoming-calls.service';
-import { PciBrokerService, VOICE_EVENTS_QUEUE } from './pci/pci-broker.service';
+import { GlobalbotBrokerService, VOICE_EVENTS_QUEUE } from './globalbot/globalbot-broker.service';
 
 /** `call.outbound` (contrato §6, C63). */
 export interface OutboundCommand {
@@ -23,7 +23,7 @@ export interface OutboundCommand {
 /** Con `flowId` se suman `answered` (atendió y entra al circuito de §5) y `busy` (tope C46). */
 export type OutboundOutcome = CallOutcome | 'answered' | 'busy';
 
-/** `call.outbound.result` en `voice.events` (§6). */
+/** `call.outbound.result` en `globalvoice.events` (§6). */
 export interface OutboundResult {
   callId: string;
   outcome: OutboundOutcome;
@@ -46,11 +46,11 @@ interface Running {
 }
 
 /**
- * Salientes que dispara pci por `voicebot.commands` (contrato §6, C63). El room es `out-<uuid>`, que
+ * Salientes que dispara pci por `globalvoice.commands` (contrato §6, C63). El room es `out-<uuid>`, que
  * es el `callId`.
  *
  * - Sin `flowId`: el flujo de audio + dígito de siempre, con `CallSessionService` tal cual lo usan
- *   `/calls*` (congelados), sin el webhook de n8n: el resultado va a `voice.events`.
+ *   `/calls*` (congelados), sin el webhook de n8n: el resultado va a `globalvoice.events`.
  * - Con `flowId`: reserva un lugar del tope C46 (si no hay, `busy` sin tocar la rotación), elige el
  *   número con la misma rotación, disca y, si atienden, la llamada la toma IncomingCallsService
  *   como una entrante (turnos de §5 con `direction: "outbound"`). `answered` sale al atender; el
@@ -68,7 +68,7 @@ export class OutboundCallsService {
   constructor(
     private readonly sessions: CallSessionService,
     private readonly rotation: PhoneRotationService,
-    private readonly broker: PciBrokerService,
+    private readonly broker: GlobalbotBrokerService,
     private readonly sip: SipService,
     private readonly calls: IncomingCallsService,
     private readonly config: VoicebotConfig,
@@ -99,7 +99,7 @@ export class OutboundCallsService {
         maxRounds: command.maxRounds,
         rotationKey: command.rotationKey,
         resetRotation: command.resetRotation,
-        callbackUrl: '', // el resultado va a voice.events, no al webhook de n8n
+        callbackUrl: '', // el resultado va a globalvoice.events, no al webhook de n8n
       })
       .then(
         (result) => this.publish(fromSession(callId, result)),
@@ -137,7 +137,7 @@ export class OutboundCallsService {
     const base = { callId, digit: null, to: to.join(','), maxRounds: command.maxRounds ?? 0 };
     // Sin lugar (C46): no se disca ni se avanza la rotación; pci reintenta sin contar ronda.
     if (!this.calls.reserveOutbound(callId)) {
-      this.logger.warn(`[${callId}] saliente con flujo sin lugar (tope VOICEBOT_MAX_CALLS): busy`);
+      this.logger.warn(`[${callId}] saliente con flujo sin lugar (tope GLOBALVOICE_MAX_CALLS): busy`);
       this.publish({ ...base, outcome: 'busy', answered: false, round: 0, lastAttempt: false });
       return;
     }

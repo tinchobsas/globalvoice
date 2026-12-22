@@ -41,13 +41,13 @@ describe('GreetingService', () => {
 
   it('arma el texto con la plantilla', () => {
     expect(build().service.text('morning')).toBe('Buenos días, soy tu asistente personal. ¿En qué puedo ayudarte hoy?');
-    expect(build({ VOICEBOT_GREETING: '{saludo}, acá Juana.' }).service.text('night')).toBe('Buenas noches, acá Juana.');
+    expect(build({ GLOBALVOICE_GREETING: '{saludo}, acá Juana.' }).service.text('night')).toBe('Buenas noches, acá Juana.');
   });
 
   it('graba cada saludo una sola vez y después lo lee del disco', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'greetings-'));
     try {
-      const first = build({ VOICEBOT_GREETING_DIR: dir });
+      const first = build({ GLOBALVOICE_GREETING_DIR: dir });
       const now = new Date('2026-10-02T15:00:00Z');
       const greeting = await first.service.current(now);
       await first.service.current(now);
@@ -56,12 +56,12 @@ describe('GreetingService', () => {
       expect(await readdir(dir)).toHaveLength(1);
 
       // Otra instancia (API reiniciada): no vuelve a llamar al TTS.
-      const second = build({ VOICEBOT_GREETING_DIR: dir });
+      const second = build({ GLOBALVOICE_GREETING_DIR: dir });
       await second.service.current(now);
       expect(second.synthesize).not.toHaveBeenCalled();
 
       // Otra voz: otro archivo.
-      const otherVoice = build({ VOICEBOT_GREETING_DIR: dir, MINIMAX_TTS_VOICE_ID: 'otra' });
+      const otherVoice = build({ GLOBALVOICE_GREETING_DIR: dir, MINIMAX_TTS_VOICE_ID: 'otra' });
       await otherVoice.service.current(now);
       expect(otherVoice.synthesize).toHaveBeenCalledTimes(1);
     } finally {
@@ -72,7 +72,7 @@ describe('GreetingService', () => {
   it('C60: pregraba los voiceLiterals de pci de a uno, y la segunda vez no llama al TTS', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'greetings-'));
     try {
-      const { service, synthesize, config } = build({ PCI_URL: 'http://pci', VOICEBOT_GREETING_DIR: dir });
+      const { service, synthesize, config } = build({ GLOBALBOT_URL: 'http://pci', GLOBALVOICE_GREETING_DIR: dir });
       let active = 0;
       let maxActive = 0;
       synthesize.mockImplementation(async () => {
@@ -81,7 +81,7 @@ describe('GreetingService', () => {
         active--;
         return Buffer.from('mp3');
       });
-      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
+      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
       config.apply({ version: 1, settings, extensions: [], voiceLiterals: ['Bienvenido.', 'Seleccione una opción.', 'Gracias.'] });
 
       expect(await service.isRecorded('Bienvenido.')).toBe(false);
@@ -101,8 +101,8 @@ describe('GreetingService', () => {
   it('C60: un literal que sonó en streaming se graba solo si es un texto fijo de los flujos', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'greetings-'));
     try {
-      const { service, synthesize, config } = build({ PCI_URL: 'http://pci', VOICEBOT_GREETING_DIR: dir });
-      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICEBOT_ENABLED: 'true', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
+      const { service, synthesize, config } = build({ GLOBALBOT_URL: 'http://pci', GLOBALVOICE_GREETING_DIR: dir });
+      const settings = { LIVEKIT_URL: 'ws://lk', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', GLOBALVOICE_ENABLED: 'true', MINIMAX_API_KEY: 'm', MINIMAX_TTS_VOICE_ID: 'v' };
       config.apply({ version: 1, settings, extensions: [], voiceLiterals: ['Seleccione una opción.'] });
 
       service.remember('Voy a registrar lo siguiente: se me rompió la impresora.'); // armado con lo que dijo el usuario
@@ -120,14 +120,14 @@ describe('GreetingService', () => {
   });
 
   it('C60: en modo local (sin voiceLiterals) un literal en streaming no se graba', async () => {
-    const { service, synthesize } = build({ VOICEBOT_ENABLED: 'true' });
+    const { service, synthesize } = build({ GLOBALVOICE_ENABLED: 'true' });
     service.remember('Hola.');
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(synthesize).not.toHaveBeenCalled();
   });
 
   it('C60: sin voiceLiterals no pregraba nada', async () => {
-    const { service, synthesize } = build({ VOICEBOT_ENABLED: 'true' });
+    const { service, synthesize } = build({ GLOBALVOICE_ENABLED: 'true' });
     await service.preloadLiterals();
     expect(synthesize).not.toHaveBeenCalled();
   });
@@ -135,16 +135,16 @@ describe('GreetingService', () => {
   it('C65: con pci pregraba también los avisos de espera (sin los de {label}), de a uno, y graba uno que sonó en streaming', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'greetings-'));
     try {
-      const { service, synthesize, config } = build({ PCI_URL: 'http://pci', VOICEBOT_GREETING_DIR: dir });
+      const { service, synthesize, config } = build({ GLOBALBOT_URL: 'http://pci', GLOBALVOICE_GREETING_DIR: dir });
       const settings = {
         LIVEKIT_URL: 'ws://lk',
         LIVEKIT_API_KEY: 'k',
         LIVEKIT_API_SECRET: 's',
-        VOICEBOT_ENABLED: 'true',
+        GLOBALVOICE_ENABLED: 'true',
         MINIMAX_API_KEY: 'm',
         MINIMAX_TTS_VOICE_ID: 'v',
-        VOICEBOT_WAIT_TEXTS: 'Sigo acá.\nDame un segundito.',
-        VOICEBOT_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.\nBusco la información.',
+        GLOBALVOICE_WAIT_TEXTS: 'Sigo acá.\nDame un segundito.',
+        GLOBALVOICE_WAIT_TEXTS_SOURCE: 'Estoy consultando {label}.\nBusco la información.',
       };
       config.apply({ version: 1, settings, extensions: [], voiceLiterals: ['Gracias.', 'Sigo acá.'] });
 
@@ -164,7 +164,7 @@ describe('GreetingService', () => {
   it('si la voz cambia en caliente, no reusa el audio que tenía en memoria', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'greetings-'));
     try {
-      const env: Record<string, string> = { VOICEBOT_GREETING_DIR: dir, MINIMAX_TTS_VOICE_ID: 'una' };
+      const env: Record<string, string> = { GLOBALVOICE_GREETING_DIR: dir, MINIMAX_TTS_VOICE_ID: 'una' };
       const { service, synthesize } = build(env);
       const now = new Date('2026-10-02T15:00:00Z');
       await service.current(now);
@@ -180,10 +180,10 @@ describe('GreetingService', () => {
     const dir = await mkdtemp(join(tmpdir(), 'greetings-'));
     try {
       const { service, synthesize, piper, piperReady, config } = build({
-        VOICEBOT_ENABLED: 'true',
-        VOICEBOT_TTS_PROVIDER: 'piper',
+        GLOBALVOICE_ENABLED: 'true',
+        GLOBALVOICE_TTS_PROVIDER: 'piper',
         PIPER_URL: 'http://127.0.0.1:5000',
-        VOICEBOT_GREETING_DIR: dir,
+        GLOBALVOICE_GREETING_DIR: dir,
       });
       jest.spyOn(config, 'voiceLiterals', 'get').mockReturnValue(['Hola, te paso con alguien.']);
       piper.ready = false;

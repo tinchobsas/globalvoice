@@ -50,7 +50,7 @@ interface Voice {
  * La voz del bot en un room de LiveKit, con una conexión que queda abierta entre respuestas:
  * entrar al room y publicar el track cuesta ~0,4 s, que antes se pagaban en cada respuesta
  * (docs/LATENCIA.md). Reproduce audio que llega de a pedazos, a medida que el TTS lo genera.
- * Si el room queda VOICEBOT_VOICE_IDLE_MS sin hablar, el bot sale; vuelve a entrar al próximo.
+ * Si el room queda GLOBALVOICE_VOICE_IDLE_MS sin hablar, el bot sale; vuelve a entrar al próximo.
  * Si cambian las credenciales de LiveKit (desde pci), sale de todos los rooms: también
  * vuelve a entrar en la próxima respuesta, ya con las nuevas.
  */
@@ -232,12 +232,12 @@ export class BotVoiceService implements OnModuleInit, OnModuleDestroy {
 
   private armIdleTimer(roomName: string, voice: Voice): void {
     clearTimeout(voice.idleTimer);
-    const idleMs = Number(this.config.get<string>('VOICEBOT_VOICE_IDLE_MS', '600000'));
+    const idleMs = Number(this.config.get<string>('GLOBALVOICE_VOICE_IDLE_MS', '600000'));
     voice.idleTimer = setTimeout(() => void this.close(roomName), idleMs);
     voice.idleTimer.unref?.();
   }
 
-  /** Saca al bot del room de habla. Al cortar una llamada se llama en el acto: no se espera VOICEBOT_VOICE_IDLE_MS. */
+  /** Saca al bot del room de habla. Al cortar una llamada se llama en el acto: no se espera GLOBALVOICE_VOICE_IDLE_MS. */
   async close(roomName: string): Promise<void> {
     const pending = this.voices.get(roomName);
     this.voices.delete(roomName);

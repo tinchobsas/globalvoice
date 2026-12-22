@@ -38,7 +38,7 @@ describe('POST /stt/transcripts (sink HTTP multi-llamada, §4)', () => {
       controllers: [SttWebhookController],
       providers: [
         SttJwtGuard,
-        { provide: VoicebotConfig, useValue: fakeConfig({ VOICEBOT_ENABLED: 'true', VOICEBOT_SOURCE: 'http', STT_HTTP_JWT_SECRET: SECRET, ...env }) },
+        { provide: VoicebotConfig, useValue: fakeConfig({ GLOBALVOICE_ENABLED: 'true', GLOBALVOICE_SOURCE: 'http', STT_HTTP_JWT_SECRET: SECRET, ...env }) },
         { provide: ConversationService, useValue: conversation },
         { provide: ActiveCallsService, useValue: calls },
       ],
@@ -84,13 +84,13 @@ describe('POST /stt/transcripts (sink HTTP multi-llamada, §4)', () => {
     expect(conversation.enqueue).not.toHaveBeenCalled();
   });
 
-  it('sin JWT válido → 401; body inválido → 400; con VOICEBOT_SOURCE=amqp → 404', async () => {
+  it('sin JWT válido → 401; body inválido → 400; con GLOBALVOICE_SOURCE=amqp → 404', async () => {
     await start();
     expect(await post('int-201_a', transcript('hola'), 'Bearer x.y.z')).toBe(401);
     expect(await post('int-201_a', { nada: true })).toBe(400);
     await app.close();
 
-    await start({ VOICEBOT_SOURCE: 'amqp' });
+    await start({ GLOBALVOICE_SOURCE: 'amqp' });
     expect(await post('int-201_a', transcript('hola'))).toBe(404);
     expect(conversation.enqueue).not.toHaveBeenCalled();
   });
